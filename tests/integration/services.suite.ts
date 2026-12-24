@@ -1,0 +1,357 @@
+// The services' SQL, run against a real database of each kind on a throwaway copy (d1.test.ts: local D1 in
+// workerd; pg.test.ts: PostgreSQL in PGlite). Test data is created through the services. Nothing leaves the
+// machine: WhatsApp is the mock provider and GitHub uploads hit a stubbed fetch.
+import { describe, expect, it, vi } from "vitest";
+import { type Ctx, permsForRole, pick } from "../../src/worker/lib/context";
+import type { Db } from "../../src/worker/lib/db";
+import { AppError } from "../../src/worker/lib/errors";
+import { jpath } from "../../src/worker/lib/variants";
+import { runOp } from "../../src/worker/ops/index";
+import { executeMerge, eraseCustomer, getCustomer } from "../../src/worker/services/customers";
+import { exportCsv } from "../../src/worker/services/importexport";
+import { housekeeping } from "../../src/worker/services/housekeeping";
+import { queueDueReminders } from "../../src/worker/services/reminders";
+import { addProductImage, publicFacets, publicGetProduct, publicListProducts } from "../../src/worker/services/catalog";
+import { checkout } from "../../src/worker/services/orders";
+import { readPrescription, storePrescription } from "../../src/worker/services/prescriptions";
+
+/** Integration suites run with `npm run test:db` (both), `test:d1` or `test:pg`, or DB_INTEGRATION=1. */
+export const integrationEnabled = ["test:db", "test:d1", "test:pg"].includes(process.env.npm_lifecycle_event ?? "") || !!process.env.DB_INTEGRATION || !!process.env.D1_INTEGRATION;
+
+/** Base env for the services; `setup` adds the database. */
+export const testEnv = (db: Db, extra: Record<string, unknown> = {}): any => ({
+  DB: db, ENVIRONMENT: "development", PUBLIC_BASE_URL: "http://localhost:8787",
+  APP_SECRET: "test-secret-test-secret-test-secret-0123", WHATSAPP_PROVIDER: "mock",
+  GITHUB_TOKEN: "test-token", GITHUB_API_URL: "https://github.test",
+  ...extra,
+});
+
+/** Seeds an owner and a delivery zone, then returns the staff context the tests act as. */
+export async function ownerCtx(env: any): Promise<Ctx> {
+  const now = new Date().toISOString();
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO users (id, email, name, role, status, created_at, updated_at) VALUES (1, 'owner@petstore.test', 'Test Owner', 'owner', 'active', ?, ?)").bind(now, now),
+    env.DB.prepare("INSERT INTO delivery_zones (id, name, fee_paise, cod_available, estimated_window, created_at, updated_at) VALUES (1, 'Delhi', 4000, 1, 'Same day', ?, ?)").bind(now, now),
+    env.DB.prepare("INSERT INTO delivery_zone_pincodes (pincode, zone_id) VALUES ('110001', 1)"),
+  ]);
+  if (env.DB.dialect === "postgres") {
+    // Explicit ids leave the identity sequences behind: move them on, as the data copy does.
+    await env.DB.exec("SELECT setval(pg_get_serial_sequence('users', 'id'), 1); SELECT setval(pg_get_serial_sequence('delivery_zones', 'id'), 1)");
+  }
+  return { env, db: env.DB, actor: { type: "staff", id: 1, label: "Test Owner" } as any, source: "admin", requestId: "test", perms: permsForRole("owner") } as Ctx;
+}
+
+export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dispose: () => Promise<void> }>, hooks: { beforeAll: any; afterAll: any }) {
+  describe(label, () => {
+    let ctx: Ctx;
+    let dispose: () => Promise<void> = async () => {};
+    const op = (name: string, input: unknown = {}) => runOp(ctx, name, input) as Promise<any>;
+    const q = <T = any>(sql: string, ...params: unknown[]) => ctx.db.prepare(sql).bind(...params).all<T>().then((r) => r.results);
+    hooks.beforeAll(async () => {
+      const r = await setup();
+      ctx = r.ctx;
+      dispose = r.dispose;
+    }, 120_000);
+    hooks.afterAll(async () => dispose());
+
+    let productId = 0;
+    let v1 = 0;
+    let v2 = 0;
+
+    it("creates a product with product-scoped variant ids and listing columns", async () => {
+      const p = await op("create_product", {
+        name: "Test Kibble Chicken", brand: "Testco", pet_type: "dog", tags: ["Dry Food", "chicken"], publish: true,
+        variants: [
+          { sku: "TK-1KG", title: "1 kg", mrp_paise: 50000, price_paise: 45000, stock_on_hand: 5 },
+          { sku: "TK-3KG", title: "3 kg", mrp_paise: 120000, price_paise: 110000, stock_on_hand: 2, low_stock_threshold: 3 },
+        ],
+      });
+      productId = p.id ?? p.product?.id;
+      const got = await op("get_product", { id: productId });
+      v1 = got.variants[0].id;
+      v2 = got.variants[1].id;
+      expect([v1, v2]).toEqual([productId * 1000 + 1, productId * 1000 + 2]);
+      const [row] = await q(`SELECT min_price_paise, in_stock, status, ${pick(ctx.db, "typeof(min_price_paise)", "pg_typeof(min_price_paise)::text")} AS t FROM products WHERE id = ?`, productId);
+      expect(row).toMatchObject({ min_price_paise: 45000, in_stock: 1, status: "published", t: pick(ctx.db, "integer", "bigint") });
+      const moves = await q("SELECT variant_id, delta_on_hand FROM inventory_movements ORDER BY id");
+      expect(moves).toEqual([{ variant_id: v1, delta_on_hand: 5 }, { variant_id: v2, delta_on_hand: 2 }]);
+    });
+
+    it("finds products by name, tag and SKU, in admin and on the storefront", async () => {
+      expect((await op("list_products", { q: "kibble" })).items.map((x: any) => x.id)).toEqual([productId]);
+      expect((await op("list_products", { q: "tk-3kg" })).items).toHaveLength(1);
+      const pub = await publicListProducts(ctx.db, { q: "dry food", sort: "popular" } as any);
+      expect(pub.items.map((x: any) => x.id)).toEqual([productId]);
+      const detail = await publicGetProduct(ctx.db, (await op("get_product", { id: productId })).slug);
+      expect(detail.variants.map((v: any) => v.id)).toEqual([v1, v2]);
+      expect(await publicFacets(ctx.db)).toBeTruthy();
+    });
+
+    it("manages variants, duplicates, and reminder rules (upsert on an expression index)", async () => {
+      const created = await op("manage_variants", { action: "create", product_id: productId, data: { sku: "TK-10KG", title: "10 kg", mrp_paise: 300000, price_paise: 280000, stock_on_hand: 1 } });
+      expect(created).toBeTruthy();
+      const ids = (await q("SELECT id FROM product_variants WHERE product_id = ? ORDER BY id", productId)).map((r) => r.id);
+      expect(ids).toEqual([v1, v2, productId * 1000 + 3]);
+      await op("manage_variants", { action: "update", variant_id: productId * 1000 + 3, data: { price_paise: 270000, title: "10 kg bag" } });
+      await op("manage_variants", { action: "deactivate", variant_id: productId * 1000 + 3 });
+      const [v3] = await q("SELECT price_paise, title, is_active FROM product_variants WHERE id = ?", productId * 1000 + 3);
+      expect(v3).toEqual({ price_paise: 270000, title: "10 kg bag", is_active: 0 });
+      await expect(op("manage_variants", { action: "create", product_id: productId, data: { sku: "tk-1kg", title: "dup", mrp_paise: 1, price_paise: 1 } })).rejects.toMatchObject({ code: "CONFLICT" });
+      const dup = await op("duplicate_product", { product_id: productId });
+      const dupId = dup.id ?? dup.product?.id;
+      expect((await q("SELECT id FROM product_variants WHERE product_id = ?", dupId))[0].id).toBe(dupId * 1000 + 1);
+      await op("set_reminder_rule", { product_id: productId, is_enabled: true, duration_days: 30 });
+      await op("set_reminder_rule", { product_id: productId, is_enabled: true, duration_days: 20 });
+      await op("set_reminder_rule", { product_id: productId, variant_id: v2, is_enabled: true, duration_days: 60 });
+      expect(await q("SELECT variant_id, duration_days FROM reminder_rules ORDER BY id")).toEqual([{ variant_id: null, duration_days: 20 }, { variant_id: v2, duration_days: 60 }]);
+    });
+
+    it("adjusts stock with batches, refuses negatives and reports low stock", async () => {
+      await op("adjust_inventory", { variant_id: v1, delta: 10, reason: "receive", batch: { batch_no: "B1", expiry_date: "2030-01-31" } });
+      await op("adjust_inventory", { variant_id: v1, delta: -3, reason: "damage", batch: { batch_no: "B1" } });
+      const [v] = await q("SELECT stock_on_hand, expiry_date FROM product_variants WHERE id = ?", v1);
+      expect(v).toEqual({ stock_on_hand: 12, expiry_date: "2030-01-31" });
+      expect((await op("list_batches", { variant_id: v1 }))[0]).toMatchObject({ batch_no: "B1", quantity: 7 });
+      await expect(op("adjust_inventory", { variant_id: v2, delta: -5, reason: "correction" })).rejects.toMatchObject({ code: "OUT_OF_STOCK" });
+      const low = await op("get_low_stock", {});
+      expect(low.items.map((x: any) => x.variant_id)).toContain(v2);
+      expect(low.items.find((x: any) => x.variant_id === v2).product_name).toBe("Test Kibble Chicken");
+      const moves = await op("list_inventory_movements", { variant_id: v1 });
+      expect(moves.items[0]).toMatchObject({ sku: "TK-1KG", product_name: "Test Kibble Chicken" });
+      expect((await op("get_inventory_report", {})).totals.active_skus).toBeGreaterThan(0);
+    });
+
+    it("uploads a photo to GitHub, stores only the link, and removes it again", async () => {
+      const calls: { method: string; url: string; body: any }[] = [];
+      const realFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
+        const url = String(input?.url ?? input);
+        if (!url.startsWith("https://github.test/")) return realFetch(input, init);
+        const body = init.body ? JSON.parse(init.body) : null;
+        calls.push({ method: init.method, url, body });
+        if (init.method === "PUT") return new Response(JSON.stringify({ content: { sha: "abc123", path: url.split("/contents/")[1] } }), { status: 201 });
+        return new Response("{}", { status: 200 });
+      });
+      try {
+        await addProductImage(ctx, productId, { key: `products/${productId}/t.webp`, data: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, "Bag");
+        const img = (await op("get_product", { id: productId })).images[0];
+        expect(img.id).toBe(productId * 1000 + 1);
+        // Sent out whole; stored without the fixed part (src/shared/photos.ts).
+        expect(img.url).toBe(`https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/${productId}/t.webp`);
+        expect(calls[0]).toMatchObject({ method: "PUT", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${productId}/t.webp`, body: { content: "AQID", branch: "main" } });
+        const [row] = await q("SELECT images, primary_image_url FROM products WHERE id = ?", productId);
+        expect(row.primary_image_url).toBe(`${productId}/t.webp`);
+        expect(JSON.parse(row.images)[0]).toMatchObject({ url: `${productId}/t.webp`, github_sha: "abc123" });
+        expect(JSON.parse(row.images)[0]).not.toHaveProperty("github_path");
+        const card = (await publicListProducts(ctx.db, { q: "test kibble", sort: "popular", limit: 5 } as any)).items.find((p: any) => p.id === productId);
+        expect(card?.primary_image_url).toBe(img.url);
+        // A description picture is stored short and sent out whole.
+        const pic = `<p>Bag</p><img src="https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/${productId}/d-x.webp" alt="bag">`;
+        await op("update_product", { product_id: productId, patch: { description: pic } });
+        const storedDesc = (await q("SELECT description FROM products WHERE id = ?", productId))[0].description;
+        expect(storedDesc).toContain(`src="${productId}/d-x.webp"`);
+        expect(storedDesc).not.toContain("raw.githubusercontent.com");
+        expect((await op("get_product", { id: productId })).description).toContain(`src="https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/${productId}/d-x.webp"`);
+        await op("remove_product_image", { image_id: img.id });
+        expect(calls[1]).toMatchObject({ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${productId}/t.webp`, body: { sha: "abc123" } });
+        expect((await q("SELECT images, primary_image_url FROM products WHERE id = ?", productId))[0]).toEqual({ images: "[]", primary_image_url: null });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    let orderId = 0;
+    let orderNumber = "";
+    let customerId = 0;
+
+    it("takes a storefront order: reserves stock, saves the address and consent", async () => {
+      const res: any = await checkout({ ...ctx, actor: { type: "customer", id: null, label: "storefront" } as any, source: "storefront" as any, perms: new Set() }, {
+        items: [{ variant_id: v1, quantity: 2 }], customer: { name: "Asha Test", phone: "9876543210" }, fulfillment: "delivery",
+        address: { line1: "12 MG Road", city: "New Delhi", state: "Delhi", pincode: "110001" }, payment_method: "cod",
+        consents: { order_updates: true, reminders: true, marketing: false }, idempotency_key: "d1-test-order-1",
+      } as any);
+      orderNumber = res.order.order_number;
+      const [o] = await q("SELECT id, customer_id, reminder_opt_in, total_paise FROM orders WHERE order_number = ?", orderNumber);
+      orderId = o.id;
+      customerId = o.customer_id;
+      expect(o.reminder_opt_in).toBe(1);
+      expect((await q("SELECT stock_reserved FROM product_variants WHERE id = ?", v1))[0].stock_reserved).toBe(2);
+      const c = await getCustomer(ctx, { id: customerId });
+      expect(c.addresses).toHaveLength(1);
+      expect(c.addresses[0]).toMatchObject({ id: 1, is_default: 1, pincode: "110001" });
+      expect(c.consents).toMatchObject({ order_updates: true, reminders: true, marketing: false });
+      const [state] = await q(`SELECT ${jpath(ctx.db, "consents", "reminders.event_id", "int")} AS ev FROM customers WHERE id = ?`, customerId);
+      expect((await q("SELECT category FROM consent_events WHERE id = ?", state.ev))[0].category).toBe("reminders");
+    });
+
+    it("keeps a prescription encrypted in the GitHub folder and opens it for staff", async () => {
+      const files = new Map<string, Uint8Array>();
+      const calls: { method: string; url: string; body: any }[] = [];
+      const realFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
+        const url = String(input?.url ?? input);
+        if (!url.startsWith("https://github.test/")) return realFetch(input, init);
+        const path = decodeURIComponent(url.split("/contents/")[1].split("?")[0]);
+        const method = init.method ?? "GET";
+        calls.push({ method, url, body: init.body ? JSON.parse(init.body) : null });
+        if (method === "PUT") {
+          files.set(path, Uint8Array.from(Buffer.from(JSON.parse(init.body).content, "base64")));
+          return new Response(JSON.stringify({ content: { sha: "rx-sha", path } }), { status: 201 });
+        }
+        if (method === "GET") return files.has(path) ? new Response(files.get(path)!, { status: 200 }) : new Response("{}", { status: 404 });
+        files.delete(path);
+        return new Response("{}", { status: 200 });
+      });
+      const [before] = await q("SELECT rx_review_status FROM orders WHERE id = ?", orderId);
+      await ctx.db.prepare("UPDATE orders SET rx_review_status = 'pending' WHERE id = ?").bind(orderId).run();
+      try {
+        const text = "%PDF-1.4 Rx: Asha Test, amoxicillin";
+        const pdf = () => new File([new TextEncoder().encode(text)], "rx.pdf", { type: "application/pdf" });
+        const r = await storePrescription(ctx, orderId, pdf(), "Test Owner");
+        const [row] = await q("SELECT file_key, file_secret FROM prescriptions WHERE id = ?", r.prescription_id);
+        expect(row.file_secret).toBeTruthy();
+        expect(row.file_key).toMatch(/^[A-Za-z0-9_-]+\.bin$/);
+        // In the public repository: a random name, unreadable bytes, a commit message that names nothing.
+        expect(calls[0]).toMatchObject({ method: "PUT", url: `https://github.test/repos/mwg2016/pet-store-images/contents/prescriptions/${row.file_key}`, body: { message: "Add file" } });
+        const stored = Buffer.from(files.get(`prescriptions/${row.file_key}`)!);
+        expect(stored.includes(Buffer.from("%PDF"))).toBe(false);
+        expect(stored.includes(Buffer.from("Asha"))).toBe(false);
+        expect((await q("SELECT COUNT(*) AS n FROM stored_files WHERE key = ?", row.file_key))[0].n).toBe(0);
+        // Staff get the original back; another APP_SECRET cannot open it.
+        const opened = await readPrescription(ctx, r.prescription_id);
+        expect(new TextDecoder().decode(opened.data)).toBe(text);
+        expect(opened.content_type).toBe("application/pdf");
+        await expect(readPrescription({ ...ctx, env: { ...ctx.env, APP_SECRET: "another-secret-another-secret-00000" } }, r.prescription_id)).rejects.toMatchObject({ code: "PROVIDER_ERROR" });
+        // Without GitHub the file stays in the database.
+        const r2 = await storePrescription({ ...ctx, env: { ...ctx.env, GITHUB_TOKEN: undefined } }, orderId, pdf(), "Test Owner");
+        const [row2] = await q("SELECT file_key, file_secret FROM prescriptions WHERE id = ?", r2.prescription_id);
+        expect(row2.file_secret).toBeNull();
+        expect((await q("SELECT COUNT(*) AS n FROM stored_files WHERE key = ?", row2.file_key))[0].n).toBe(1);
+        expect(new TextDecoder().decode((await readPrescription(ctx, r2.prescription_id)).data)).toBe(text);
+      } finally {
+        vi.unstubAllGlobals();
+        await ctx.db.prepare("UPDATE orders SET rx_review_status = ? WHERE id = ?").bind(before.rx_review_status, orderId).run();
+      }
+    });
+
+    it("confirms, collects COD, searches, and cancels with restock (sold_qty follows)", async () => {
+      expect((await op("list_orders", { q: orderNumber.slice(-4) })).items.map((x: any) => x.order_number)).toContain(orderNumber);
+      expect((await op("list_orders", { q: "asha" })).items).toHaveLength(1);
+      await op("update_order_status", { order_id: orderId, to_status: "confirmed" });
+      expect((await q("SELECT sold_qty FROM products WHERE id = ?", productId))[0].sold_qty).toBe(2);
+      expect((await q("SELECT stock_on_hand, stock_reserved FROM product_variants WHERE id = ?", v1))[0]).toEqual({ stock_on_hand: 10, stock_reserved: 0 });
+      const total = (await q("SELECT total_paise FROM orders WHERE id = ?", orderId))[0].total_paise;
+      const notesBefore = (await q("SELECT COUNT(*) AS n FROM order_events WHERE order_id = ? AND kind = 'note'", orderId))[0].n;
+      await op("record_cod_collection", { order_id: orderId, amount_paise: 1000 });
+      const [o] = await q("SELECT amount_paid_paise, payment_status FROM orders WHERE id = ?", orderId);
+      expect(o).toEqual({ amount_paid_paise: 1000, payment_status: "partially_paid" });
+      expect((await q("SELECT COUNT(*) AS n FROM payments WHERE order_id = ?", orderId))[0].n).toBe(1);
+      expect((await q("SELECT COUNT(*) AS n FROM order_events WHERE order_id = ? AND kind = 'note'", orderId))[0].n).toBe(notesBefore + 1);
+      await op("add_order_note", { order_id: orderId, note: "Customer asked for evening delivery" });
+      const full = await op("get_order", { order_id: orderId });
+      expect(full.order_number).toBe(orderNumber);
+      await op("update_order_status", { order_id: orderId, to_status: "cancelled", note: "test cancel" });
+      expect((await q("SELECT sold_qty FROM products WHERE id = ?", productId))[0].sold_qty).toBe(0);
+      expect((await q("SELECT stock_on_hand FROM product_variants WHERE id = ?", v1))[0].stock_on_hand).toBe(12);
+      expect(total).toBeGreaterThan(1000);
+    });
+
+    it("refuses a COD entry made against an amount that changed meanwhile (compare-and-set)", async () => {
+      const o = await op("create_order", { customer: { name: "Walk In", phone: "9811111111" }, items: [{ variant_id: v1, quantity: 1 }], fulfillment: "pickup", payment_method: "cod" });
+      const id = (o.order ?? o).id;
+      const { recordCodCollection } = await import("../../src/worker/services/payments");
+      const count = async () => (await q(`SELECT (SELECT COUNT(*) FROM payments WHERE order_id = ?1) AS pay, (SELECT COUNT(*) FROM order_events WHERE order_id = ?1 AND kind = 'note') AS notes,
+                                                 (SELECT COUNT(*) FROM audit_logs WHERE action = 'payment.cod_collected') AS audits`, id))[0];
+      const before = await count();
+      // Someone else records money between the service reading the order and its batch running.
+      const racing = Object.create(ctx.db);
+      racing.batch = async (stmts: any) => {
+        await ctx.db.prepare("UPDATE orders SET amount_paid_paise = amount_paid_paise + 7 WHERE id = ?").bind(id).run();
+        return ctx.db.batch(stmts);
+      };
+      await expect(recordCodCollection({ ...ctx, db: racing }, { order_id: id, amount_paise: 100, method: "cash" })).rejects.toMatchObject({ code: "CONFLICT" });
+      expect(await count()).toEqual(before);
+      expect((await q("SELECT amount_paid_paise FROM orders WHERE id = ?", id))[0].amount_paid_paise).toBe(7);
+      await recordCodCollection(ctx, { order_id: id, amount_paise: 100, method: "cash" });
+      expect(await count()).toEqual({ pay: before.pay + 1, notes: before.notes + 1, audits: before.audits + 1 });
+      expect((await q("SELECT amount_paid_paise FROM orders WHERE id = ?", id))[0].amount_paid_paise).toBe(107);
+    });
+
+    it("manages tags, groups, pets and addresses in the customer row", async () => {
+      await op("manage_tags", { customer_ids: [customerId], add: ["VIP", "dog owner", "vip"] });
+      expect((await getCustomer(ctx, { id: customerId })).tags).toEqual(["dog owner", "VIP"]);
+      expect((await op("list_customers", { tag: "vip" })).items.map((x: any) => x.id)).toEqual([customerId]);
+      await op("manage_tags", { customer_ids: [customerId], remove: ["DOG OWNER"] });
+      expect((await getCustomer(ctx, { id: customerId })).tags).toEqual(["VIP"]);
+      const g = await op("manage_groups", { action: "create", name: "Dog parents" });
+      await op("manage_groups", { action: "add_members", group_id: g.id, customer_ids: [customerId] });
+      await op("manage_groups", { action: "add_members", group_id: g.id, customer_ids: [customerId] });
+      expect((await op("manage_groups", { action: "list" }))[0]).toMatchObject({ name: "Dog parents", member_count: 1 });
+      expect((await op("list_customers", { group_id: g.id })).items).toHaveLength(1);
+      expect((await getCustomer(ctx, { id: customerId })).groups).toEqual([{ id: g.id, name: "Dog parents" }]);
+      await op("manage_pet", { customer_id: customerId, action: "add", name: "Bruno", species: "dog", weight_kg: 12.5 });
+      await op("manage_pet", { customer_id: customerId, action: "add", name: "Kitty", species: "cat" });
+      await op("manage_pet", { customer_id: customerId, action: "update", pet_id: 1, breed: "Indie" });
+      await op("manage_pet", { customer_id: customerId, action: "remove", pet_id: 2 });
+      const pets = (await getCustomer(ctx, { id: customerId })).pets;
+      expect(pets).toHaveLength(1);
+      expect(pets[0]).toMatchObject({ id: 1, name: "Bruno", species: "dog", breed: "Indie", weight_grams: null });
+      await op("add_customer_address", { customer_id: customerId, address: { name: "Asha", line1: "5 Park Street", city: "Kolkata", state: "West Bengal", pincode: "700016" }, make_default: true });
+      const addrs = (await getCustomer(ctx, { id: customerId })).addresses;
+      expect(addrs.map((a: any) => [a.id, a.is_default])).toEqual([[2, 1], [1, 0]]);
+      const seg = await op("preview_segment", { tags_any: ["vip"], group_ids: [g.id], pet_species: ["dog"], consent: "reminders" });
+      expect(seg).toEqual({ matching: 1, marketing_opted_in: 0, suppressed: 1 });
+      expect((await op("preview_segment", { tags_any: ["nobody"] })).matching).toBe(0);
+      await op("update_notification_preferences", { customer_id: customerId, marketing: false, reminders: false, evidence: "Customer asked on a phone call to stop reminders" });
+      expect((await q(`SELECT ${jpath(ctx.db, "consents", "reminders.granted", "int")} AS g FROM customers WHERE id = ?`, customerId))[0].g).toBe(0);
+      await op("manage_groups", { action: "delete", group_id: g.id });
+      expect((await q("SELECT group_ids FROM customers WHERE id = ?", customerId))[0].group_ids).toBe("[]");
+    });
+
+    it("merges a duplicate customer and erases one", async () => {
+      const other = await op("create_customer", { name: "Asha T", phone: "9876500000", tags: ["vip", "New"] });
+      const otherId = other.id ?? other.customer?.id;
+      await op("add_customer_address", { customer_id: otherId, address: { name: "Asha", line1: "9 Hill Road", city: "Mumbai", state: "Maharashtra", pincode: "400050" } });
+      await op("manage_pet", { customer_id: otherId, action: "add", name: "Coco", species: "cat" });
+      expect((await getCustomer(ctx, { id: otherId })).addresses).toHaveLength(1);
+      await executeMerge(ctx, customerId, otherId);
+      const kept = await getCustomer(ctx, { id: customerId });
+      expect(kept.tags).toEqual(["New", "VIP"]);
+      expect(kept.addresses.map((a: any) => a.id).sort()).toEqual([1, 2, 3]);
+      expect(kept.pets.map((p: any) => [p.id, p.name])).toEqual([[1, "Bruno"], [2, "Coco"]]);
+      expect((await q("SELECT status, tags, addresses FROM customers WHERE id = ?", otherId))[0]).toEqual({ status: "merged", tags: "[]", addresses: "[]" });
+      await eraseCustomer(ctx, customerId, "Customer asked for deletion");
+      expect((await q("SELECT name, status, pets FROM customers WHERE id = ?", customerId))[0]).toEqual({ name: "Deleted customer", status: "deleted", pets: "[]" });
+    });
+
+    it("runs reports, exports, the audit log search, storage and housekeeping", async () => {
+      expect((await op("get_dashboard", {}))).toBeTruthy();
+      const sales = await op("get_sales_summary", {});
+      expect(Array.isArray(sales.by_day)).toBe(true);
+      expect((await op("get_customer_metrics", {}))).toBeTruthy();
+      expect((await op("get_audit_log", { actor: "test_owner%" })).items).toHaveLength(0);
+      expect((await op("get_audit_log", { actor: "test owner" })).items.length).toBeGreaterThan(0);
+      expect((await op("get_admin_badges", {}))).toBeTruthy();
+      for (const kind of ["products", "stock", "customers", "orders"]) expect(await exportCsv(ctx, kind, {})).toMatch(/\n/);
+      const usage = await op("get_storage_usage", {});
+      expect(usage.db_bytes).toBeGreaterThan(100_000);
+      expect(await housekeeping(ctx.env)).toBeTruthy();
+      expect(await queueDueReminders(ctx.env)).toBeTruthy();
+    });
+
+    it("answers every read-only operation without an SQL error", async () => {
+      const { OPS } = await import("../../src/worker/ops/index");
+      const failures: string[] = [];
+      for (const [name, def] of Object.entries(OPS as Record<string, any>)) {
+        if (def.write) continue;
+        try {
+          await op(name, {});
+        } catch (e: any) {
+          // A database error (D1/SQLite text, or a PostgreSQL SQLSTATE), not a validation or permission answer.
+          if (/D1_|SQLITE|no such|syntax error|misuse|Wrong number/i.test(String(e?.message)) || (!(e instanceof AppError) && /^[0-9A-Z]{5}$/.test(String(e?.code)))) failures.push(`${name}: ${e.message}`);
+        }
+      }
+      expect(failures).toEqual([]);
+    });
+  });
+}

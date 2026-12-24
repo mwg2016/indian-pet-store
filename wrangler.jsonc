@@ -1,0 +1,82 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "indian-pet-store",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  // node-postgres (pg) needs Node.js APIs (net/tls over cloudflare:sockets, crypto, events).
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+
+  // Static storefront/admin bundle (vite build). Direct static asset requests are free and
+  // do not count against Worker invocations; only the paths below run the Worker first.
+  "assets": {
+    "directory": "./dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": [
+      "/api/*",
+      "/mcp",
+      "/mcp/*",
+      "/authorize",
+      "/oauth/*",
+      "/.well-known/*",
+      "/webhooks/*",
+      "/media/*",
+      "/p/*",
+      "/sitemap.xml",
+      "/robots.txt"
+    ]
+  },
+
+  // Cloudflare D1 (SQLite). Schema: migrations/ (`npm run db:migrate`). Locally `wrangler dev` uses a SQLite file
+  // under .wrangler/state, so the id below is only a placeholder for local development.
+  "d1_databases": [{ "binding": "D1", "database_name": "pet-care", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+  // PostgreSQL (DB_ENGINE=postgres in .dev.vars): the Worker reaches it through this binding. `npm run dev:worker`
+  // points it at DATABASE_URL from .dev.vars; the id and connection string here are placeholders, unused with D1.
+  "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "00000000000000000000000000000000", "localConnectionString": "postgres://not-configured:not-configured@127.0.0.1:9/not-configured" }],
+  // OAuth 2.1 grants/tokens for the MCP server (hashed/encrypted by @cloudflare/workers-oauth-provider).
+  "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "00000000000000000000000000000000" }],
+
+  // One periodic trigger: expire unpaid holds, queue due reminders, campaign batches, outbox sends.
+  "triggers": { "crons": ["*/10 * * * *"] },
+
+  "observability": { "enabled": true },
+
+  "vars": {
+    "ENVIRONMENT": "development",
+    "PUBLIC_BASE_URL": "http://localhost:8787",
+    "WHATSAPP_PROVIDER": "mock",
+    "WA_API_VERSION": "v23.0"
+  },
+
+  "env": {
+    "production": {
+      "name": "indian-pet-store",
+      "workers_dev": false,
+      "routes": [{ "pattern": "REPLACE_WITH_DOMAIN", "custom_domain": true }],
+      // `npx wrangler d1 create pet-care --location apac` prints the id to put here.
+      "d1_databases": [{ "binding": "D1", "database_name": "pet-care", "database_id": "REPLACE_WITH_PROD_D1_ID", "migrations_dir": "migrations" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_WITH_PROD_KV_ID" }],
+      "triggers": { "crons": ["*/10 * * * *"] },
+      "vars": {
+        "ENVIRONMENT": "production",
+        "PUBLIC_BASE_URL": "https://REPLACE_WITH_DOMAIN",
+        "WHATSAPP_PROVIDER": "meta",
+        "WA_API_VERSION": "v23.0"
+      }
+    },
+    "staging": {
+      "name": "indian-pet-store-staging",
+      // Its own D1 database: `npx wrangler d1 create pet-care-staging --location apac`.
+      "d1_databases": [{ "binding": "D1", "database_name": "pet-care-staging", "database_id": "REPLACE_WITH_STAGING_D1_ID", "migrations_dir": "migrations" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_WITH_STAGING_KV_ID" }],
+      "triggers": { "crons": ["*/10 * * * *"] },
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "PUBLIC_BASE_URL": "https://indian-pet-store-staging.REPLACE.workers.dev",
+        "WHATSAPP_PROVIDER": "mock",
+        "WA_API_VERSION": "v23.0"
+      }
+    }
+  }
+}

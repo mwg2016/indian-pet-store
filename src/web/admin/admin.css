@@ -1,0 +1,276 @@
+/*
+ * Admin theme: the "Store admin" design (Figtree, warm grey page, white cards, deep green actions).
+ * Everything is scoped to .admin-theme, so the storefront keeps its own look. Tailwind v4 utilities
+ * read these variables at runtime, so existing classes (text-muted, bg-mist, border-line, brand-*,
+ * stone-*, amber-*, sky-*, emerald-*, …) all land on this palette without touching each page.
+ *
+ * Palette (from the design): ink #1B1F1D, body #454C48, muted #5C645F, faint #8A938D,
+ * page #F3F4F1, line #DFE3DF, field border #C6CCC7, green #1F4D3A, green tint #EAF1ED,
+ * success chip #DCEBE2, info chip #E8E6EE, warning/error chip #F8E6E1 with #A33A25 text.
+ */
+.admin-theme {
+  --font-sans: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-num: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.45;
+
+  --color-ink: #1b1f1d;
+  --color-ink-soft: #454c48;
+  --color-muted: #5c645f;
+  --color-plum: #454c48;
+  --color-plum-deep: #2c322f;
+  --color-plum-line: #c6ccc7;
+  --color-mist: #f3f4f1;
+  --color-line: #dfe3df;
+  --color-edge: #c6ccc7;
+  --color-faint: #8a938d;
+  --color-lilac: #e8e6ee;
+  --color-lilac-soft: #f1f0f4;
+  --color-on-dark: #ffffff;
+  --color-on-dark-soft: #eaf1ed;
+  /* The old pink highlight becomes the design's green tint. */
+  --color-pink: #eaf1ed;
+  --color-pink-mid: #dcebe2;
+  --color-pink-soft: #f3f4f1;
+  --color-pink-shadow: #dfe3df;
+  --color-red: #a33a25;
+  --color-red-bright: #a33a25;
+  --color-red-text: #a33a25;
+  --color-red-deep: #8a2f1e;
+  --color-peach: #f8e6e1;
+  --color-cream: #f3f4f1;
+  --color-green: #1f4d3a;
+  --color-green-deep: #173b2c;
+  --color-green-mid: #1f6b47;
+  --color-green-soft: #dcebe2;
+  --color-green-pale: #eaf1ed;
+  --color-mint: #a9bfb4;
+
+  --color-brand-50: #eaf1ed;
+  --color-brand-100: #dcebe2;
+  --color-brand-200: #c2d6ca;
+  --color-brand-300: #a9bfb4;
+  --color-brand-400: #6e9483;
+  --color-brand-500: #2f6a52;
+  --color-brand-600: #1f6b47;
+  --color-brand-700: #1f4d3a;
+  --color-brand-800: #173b2c;
+  --color-brand-900: #10291f;
+  --color-accent-50: #eaf1ed;
+  --color-accent-100: #dcebe2;
+  --color-accent-300: #c2d6ca;
+  --color-accent-400: #a9bfb4;
+  --color-accent-500: #a9bfb4;
+  --color-accent-600: #6e9483;
+
+  --color-stone-50: #f3f4f1;
+  --color-stone-100: #e9ece8;
+  --color-stone-200: #dfe3df;
+  --color-stone-300: #c6ccc7;
+  --color-stone-400: #8a938d;
+  --color-stone-500: #5c645f;
+  --color-stone-600: #5c645f;
+  --color-stone-700: #454c48;
+  --color-stone-800: #2c322f;
+  --color-stone-900: #1b1f1d;
+  --color-stone-950: #111412;
+
+  /* errors and warnings: the design's brick red on a pale blush */
+  --color-red-50: #fbf1ee;
+  --color-red-100: #f8e6e1;
+  --color-red-200: #efc9bf;
+  --color-red-600: #a33a25;
+  --color-red-700: #8a2f1e;
+  --color-red-800: #6e2517;
+  --color-amber-50: #fbf1ee;
+  --color-amber-100: #f8e6e1;
+  --color-amber-200: #efc9bf;
+  --color-amber-300: #e3a898;
+  --color-amber-400: #cf7a63;
+  --color-amber-500: #b9553d;
+  --color-amber-600: #a33a25;
+  --color-amber-700: #8a2f1e;
+  --color-amber-800: #6e2517;
+  --color-amber-900: #551c11;
+  --color-orange-50: #fbf1ee;
+  --color-orange-100: #f8e6e1;
+  --color-orange-200: #efc9bf;
+  --color-orange-300: #e3a898;
+  --color-orange-500: #b9553d;
+  --color-orange-600: #a33a25;
+  --color-orange-700: #8a2f1e;
+  --color-orange-800: #6e2517;
+  --color-orange-900: #551c11;
+  --color-yellow-50: #fbf1ee;
+  --color-yellow-100: #f8e6e1;
+  --color-yellow-800: #6e2517;
+  /* information: the design's grey lavender (e.g. "Out for delivery") */
+  --color-sky-50: #f6f5f8;
+  --color-sky-100: #f1f0f4;
+  --color-sky-200: #e8e6ee;
+  --color-sky-300: #d3cfdd;
+  --color-sky-500: #7b7290;
+  --color-sky-600: #625a77;
+  --color-sky-700: #4f4862;
+  --color-sky-800: #3d3750;
+  --color-sky-900: #2c2839;
+  --color-blue-50: #f6f5f8;
+  --color-blue-100: #f1f0f4;
+  --color-blue-700: #4f4862;
+  --color-blue-800: #3d3750;
+  --color-indigo-50: #f6f5f8;
+  --color-indigo-100: #e8e6ee;
+  --color-indigo-700: #4f4862;
+  --color-indigo-800: #3d3750;
+  --color-violet-50: #f6f5f8;
+  --color-violet-100: #e8e6ee;
+  --color-violet-200: #d3cfdd;
+  --color-violet-700: #4f4862;
+  --color-violet-800: #3d3750;
+  --color-purple-100: #e8e6ee;
+  --color-purple-800: #3d3750;
+  --color-cyan-50: #f6f5f8;
+  --color-cyan-100: #e8e6ee;
+  --color-cyan-800: #3d3750;
+  /* success: green */
+  --color-emerald-50: #eef4f0;
+  --color-emerald-100: #dcebe2;
+  --color-emerald-200: #c2d6ca;
+  --color-emerald-300: #a9bfb4;
+  --color-emerald-500: #2f6a52;
+  --color-emerald-600: #1f6b47;
+  --color-emerald-700: #1f4d3a;
+  --color-emerald-800: #173b2c;
+  --color-emerald-900: #10291f;
+  --color-green-50: #eef4f0;
+  --color-green-100: #dcebe2;
+  --color-green-200: #c2d6ca;
+  --color-green-600: #1f6b47;
+  --color-green-700: #1f4d3a;
+  --color-green-800: #173b2c;
+  --color-teal-50: #eef4f0;
+  --color-teal-100: #dcebe2;
+  --color-teal-800: #173b2c;
+  --color-rose-50: #f3f4f1;
+  --color-rose-100: #eaf1ed;
+  --color-rose-800: #1b1f1d;
+  --color-pink-50: #f3f4f1;
+  --color-pink-100: #eaf1ed;
+  --color-pink-800: #1b1f1d;
+
+  /* Type and shape: smallest text 13px (chips), 6px controls, 8px cards. */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.3;
+  /* Control skins read by the shared utilities in styles.css. */
+  --ctl-border: 1px;
+  --btn-text: 15px;
+  --card-radius: 8px;
+  --card-border: 1px;
+  --badge-radius: 4px;
+  --badge-px: 9px;
+  --badge-text: 13px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 6px;
+  --radius-xl: 6px;
+  --radius-2xl: 8px;
+  --radius-3xl: 8px;
+}
+
+/* Headings and figures are Figtree semibold in this design; nothing is heavier than 700. */
+.admin-theme .font-extrabold,
+.admin-theme .font-black {
+  font-weight: 700;
+}
+.admin-theme h1,
+.admin-theme h2,
+.admin-theme h3 {
+  letter-spacing: -0.01em;
+}
+
+/* Controls (.b / .g / .f in the design): 1px borders and 6px corners come from the variables above,
+   so classes on a single control (pl-8, min-h-12, text-[17px]) still apply. Only colours are overridden here. */
+.admin-theme .btn-danger {
+  background: #ffffff;
+  border-color: #c6ccc7;
+  color: #a33a25;
+}
+.admin-theme .btn-danger:hover {
+  background: #fbf1ee;
+  border-color: #a33a25;
+}
+.admin-theme .input:focus {
+  border-color: #1f4d3a;
+  outline: 2px solid #eaf1ed;
+  outline-offset: 0;
+}
+.admin-theme input[type="checkbox"],
+.admin-theme input[type="radio"] {
+  accent-color: #1f4d3a;
+}
+
+/* The design's table heads (.t thead th) for every admin table, including older hand-built ones. */
+.admin-theme thead {
+  background: transparent;
+}
+.admin-theme thead th {
+  font-size: 15px;
+  font-weight: 500;
+  color: #5c645f;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* The design's table (.t) for hand-built admin tables: rows ruled in line colour, 22px card inset. */
+.admin-theme .admin-t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+.admin-theme .admin-t > * > tr > * {
+  padding: 12px 14px 12px 0;
+  border-bottom: 1px solid #dfe3df;
+  vertical-align: middle;
+}
+.admin-theme .admin-t > thead > tr > th {
+  padding-top: 18px;
+  white-space: nowrap;
+}
+.admin-theme .admin-t > * > tr > :first-child {
+  padding-left: 22px;
+}
+.admin-theme .admin-t > * > tr > :last-child {
+  padding-right: 22px;
+}
+.admin-theme .admin-t > tbody > tr:last-child > * {
+  border-bottom: 0;
+}
+
+/* Screen-reader-only header text (absolutely positioned) must stay inside sideways-scrolling tables. */
+.admin-theme .overflow-x-auto,
+.admin-theme .overflow-auto {
+  position: relative;
+}
+
+/* Dark menu (sidebar, phone top bar): white focus ring instead of green. */
+.admin-side :focus-visible {
+  outline-color: #ffffff;
+}
+.admin-side nav {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3b3a transparent;
+}
+
+/* Record side panel (peek.tsx): slides in from the right. No transform once it has arrived, so fixed
+   elements inside it still position against the window. */
+@keyframes peek-in {
+  from { transform: translateX(32px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.peek-in { animation: peek-in 160ms ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .peek-in { animation: none; }
+}

@@ -1,0 +1,280 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens: the "Dumdaar" storefront and the store admin share one palette (Figtree, deep green
+ * #1F4D3A, warm greys). Named colours (bg-ink, bg-mist, text-muted, border-line…) keep their old names;
+ * pink/lilac/peach now land on the design's green tint, lavender grey and blush. The brand/accent/stone/red
+ * scales map onto the same palette so screens the design does not cover match too.
+ */
+@theme {
+  --font-sans: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --font-num: "Figtree", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+
+  --color-ink: #1b1f1d;
+  --color-ink-soft: #454c48;
+  --color-muted: #5c645f;
+  --color-plum: #454c48;
+  --color-plum-deep: #2c322f;
+  --color-plum-line: #c6ccc7;
+  --color-mist: #f2f2ef;
+  --color-line: #e2e4e0;
+  --color-edge: #c9cdc9;
+  --color-faint: #8a938d;
+  --color-lilac: #e8e6ee;
+  --color-lilac-soft: #f1f0f4;
+  --color-on-dark: #ffffff;
+  --color-on-dark-soft: #eaf1ed;
+  --color-pink: #eaf1ed;
+  --color-pink-mid: #dcebe2;
+  --color-pink-soft: #f2f2ef;
+  --color-pink-shadow: #dfe3df;
+  --color-red: #a33a25;
+  --color-red-bright: #a33a25;
+  --color-red-text: #a33a25;
+  --color-red-deep: #8a2f1e;
+  --color-peach: #f8e6e1;
+  --color-cream: #f2f2ef;
+  --color-green: #1f4d3a;
+  --color-green-deep: #173b2c;
+  --color-green-mid: #2c7a4b;
+  --color-green-soft: #eaf1ed;
+  --color-green-pale: #dcebe2;
+  --color-mint: #a9bfb4;
+  /* Storefront extras, exact values from the storefront design: offer band rust, hero sage and its
+     floor, the light tile grey (cards, footer, FAQ), hairlines, field borders and the vet card green. */
+  --color-rust: #7a3526;
+  --color-rust-deep: #652b1f;
+  --color-rust-line: #e5b9ac;
+  --color-rust-soft: #f6e3dd;
+  --color-sage: #e9ebe6;
+  --color-sage-deep: #d3d7cf;
+  --color-tile: #f3f4f1;
+  --color-rule: #dfe3df;
+  --color-rule-deep: #d3d8d3;
+  --color-field: #c6ccc7;
+  --color-forest: #163b2c;
+  --color-forest-line: #3f6554;
+  --color-forest-soft: #d5e3db;
+  --color-off: #1f6b47;
+
+  --color-brand-50: #eaf1ed;
+  --color-brand-100: #dcebe2;
+  --color-brand-200: #c2d6ca;
+  --color-brand-300: #a9bfb4;
+  --color-brand-400: #6e9483;
+  --color-brand-500: #2f6a52;
+  --color-brand-600: #1f6b47;
+  --color-brand-700: #1f4d3a;
+  --color-brand-800: #173b2c;
+  --color-brand-900: #10291f;
+
+  --color-accent-50: #eaf1ed;
+  --color-accent-100: #dcebe2;
+  --color-accent-300: #c2d6ca;
+  --color-accent-400: #a9bfb4;
+  --color-accent-500: #a9bfb4;
+  --color-accent-600: #6e9483;
+
+  --color-stone-50: #f3f4f1;
+  --color-stone-100: #e9ece8;
+  --color-stone-200: #dfe3df;
+  --color-stone-300: #c6ccc7;
+  --color-stone-400: #8a938d;
+  --color-stone-500: #5c645f;
+  --color-stone-600: #5c645f;
+  --color-stone-700: #454c48;
+  --color-stone-800: #2c322f;
+  --color-stone-900: #1b1f1d;
+  --color-stone-950: #111412;
+  /* Errors and destructive actions: brick red on a pale blush. */
+  --color-red-50: #fbf1ee;
+  --color-red-100: #f8e6e1;
+  --color-red-200: #efc9bf;
+  --color-red-600: #a33a25;
+  --color-red-700: #8a2f1e;
+  --color-red-800: #6e2517;
+}
+
+@layer base {
+  html { -webkit-tap-highlight-color: transparent; }
+  body { font-family: var(--font-sans); color: var(--color-ink); }
+  :focus-visible { outline: 2px solid var(--color-green); outline-offset: 2px; }
+  button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
+  input[type="checkbox"], input[type="radio"] { accent-color: var(--color-green); }
+}
+
+/* Shared component classes (Tailwind v4: custom classes usable with @apply must be @utility).
+   Border width, corner and text size read --ctl-* / --btn-* / --card-* / --badge-* variables (defaults: storefront look),
+   so the admin theme re-skins them by setting variables, and a per-element utility (px-3, rounded-full, text-lg) still wins. */
+@utility btn {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border-[length:var(--ctl-border,2px)] border-transparent px-[18px] py-2 text-[length:var(--btn-text,1rem)] leading-tight font-semibold no-underline transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility btn-primary {
+  @apply btn border-green bg-green text-white hover:border-green-deep hover:bg-green-deep;
+}
+@utility btn-secondary {
+  @apply btn border-edge bg-white text-ink hover:bg-mist;
+}
+@utility btn-danger {
+  @apply btn border-red-text bg-red-text text-white hover:border-red-deep hover:bg-red-deep;
+}
+@utility btn-ghost {
+  @apply btn text-ink hover:bg-mist;
+}
+@utility input {
+  @apply min-h-[46px] w-full rounded-xl border-[length:var(--ctl-border,2px)] border-edge bg-white px-3.5 py-2 text-base text-ink placeholder:text-faint focus:border-green focus:outline-none disabled:bg-mist;
+}
+@utility label {
+  @apply mb-1.5 block text-[15px] font-semibold text-ink;
+}
+@utility card {
+  @apply rounded-[var(--card-radius,18px)] border-[length:var(--card-border,0px)] border-line bg-white;
+}
+@utility badge {
+  @apply inline-flex items-center rounded-[var(--badge-radius,9999px)] px-[var(--badge-px,0.625rem)] py-1 text-[length:var(--badge-text,0.875rem)] leading-tight font-semibold whitespace-nowrap;
+}
+/* Pill buttons used on the storefront. */
+@utility pill {
+  @apply inline-flex min-h-11 items-center justify-center gap-2.5 rounded-full px-6 font-semibold no-underline transition disabled:cursor-not-allowed disabled:opacity-50;
+}
+/* Storefront section width and side gutters. */
+@utility shell {
+  @apply mx-auto w-full max-w-[1296px];
+}
+@utility gutter {
+  padding-left: clamp(16px, 5vw, 72px);
+  padding-right: clamp(16px, 5vw, 72px);
+}
+
+/* Product descriptions (rich text): the storefront and the admin editor share these rules. */
+@layer components {
+  .rich-text {
+    overflow-wrap: break-word;
+  }
+  .rich-text > :first-child {
+    margin-top: 0;
+  }
+  .rich-text p {
+    margin: 0 0 0.75em;
+  }
+  .rich-text h2,
+  .rich-text h3,
+  .rich-text h4 {
+    margin: 1.1em 0 0.35em;
+    line-height: 1.3;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .rich-text h2 {
+    font-size: 18px;
+  }
+  .rich-text h3 {
+    font-size: 16px;
+  }
+  .rich-text h4 {
+    font-size: 15px;
+  }
+  .rich-text ul,
+  .rich-text ol {
+    margin: 0 0 0.75em;
+    padding-left: 1.4em;
+  }
+  .rich-text ul {
+    list-style: disc;
+  }
+  .rich-text ol {
+    list-style: decimal;
+  }
+  .rich-text ul ul {
+    list-style: circle;
+  }
+  .rich-text li {
+    margin: 0.2em 0;
+  }
+  .rich-text li > p {
+    margin: 0;
+  }
+  .rich-text a {
+    color: var(--color-green);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .rich-text strong,
+  .rich-text b {
+    font-weight: 600;
+  }
+  .rich-text u {
+    text-decoration: underline;
+  }
+  .rich-text blockquote {
+    margin: 0 0 0.75em;
+    border-left: 3px solid var(--color-line);
+    padding-left: 1em;
+    font-style: italic;
+  }
+  .rich-text hr {
+    margin: 1em 0;
+    border: 0;
+    border-top: 1px solid var(--color-line);
+  }
+  .rich-text img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    margin: 0.5em 0 0.75em;
+    border-radius: 6px;
+  }
+  .rich-text table {
+    width: 100%;
+    margin: 0 0 1em;
+    border-collapse: collapse;
+    font-size: 14px;
+  }
+  .rich-text th,
+  .rich-text td {
+    border: 1px solid var(--color-line);
+    padding: 7px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  .rich-text th {
+    background: var(--color-mist);
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .rich-text th > p,
+  .rich-text td > p {
+    margin: 0;
+  }
+  .rich-text iframe {
+    display: block;
+    width: 100%;
+    max-width: 640px;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    margin: 0.5em 0 0.75em;
+    border: 0;
+    border-radius: 8px;
+  }
+  /* Editor only */
+  .ProseMirror.rich-text td,
+  .ProseMirror.rich-text th {
+    position: relative;
+  }
+  .ProseMirror.rich-text .selectedCell::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgb(31 77 58 / 0.12);
+    pointer-events: none;
+  }
+  .ProseMirror.rich-text img.ProseMirror-selectednode,
+  .ProseMirror.rich-text [data-youtube-video].ProseMirror-selectednode {
+    outline: 2px solid var(--color-green);
+    outline-offset: 2px;
+  }
+  .ProseMirror.rich-text [data-youtube-video] iframe {
+    pointer-events: none;
+  }
+}

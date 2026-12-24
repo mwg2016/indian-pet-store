@@ -1,0 +1,17 @@
+{
+  "name": "@petcare/db",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/schema.ts" },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "drizzle-orm": "0.45.4"
+  },
+  "devDependencies": {
+    "drizzle-kit": "0.31.11",
+    "typescript": "7.1.2"
+  }
+}

@@ -1,0 +1,12 @@
+// Next.js (OpenNext) Worker: storefront and admin pages. /api/*, /mcp* and /webhooks/* belong to
+// apps/api; on the custom domain, Worker routes send those paths there (same origin).
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "petcare-web",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "petcare-web" }],
+  "observability": { "enabled": true }
+}

@@ -1,0 +1,32 @@
+# Copy to .dev.vars for local development. In staging/production use: wrangler secret put <NAME> --env production
+# Never change APP_SECRET once prescriptions are stored on GitHub: they are encrypted with keys made from it.
+APP_SECRET=generate-32+-random-characters
+# Database (docs/DATABASE_SWITCH.md): postgres = PostgreSQL at DATABASE_URL (schema shop), d1 = Cloudflare D1
+# (locally .wrangler/state). Restart `npm run dev:worker` after changing it. Data does not sync: npm run db:copy.
+DB_ENGINE=d1
+# Optional: storage limit in MB for the dashboard storage meter (D1 Free: 500 MB per database).
+# DB_STORAGE_LIMIT_MB=500
+# PostgreSQL (DB_ENGINE=postgres, npm run db:migrate:pg, npm run db:copy); never commit the real URL.
+# DATABASE_URL=postgres://USER:PASSWORD@HOST:PORT/DBNAME?sslmode=require
+# DATABASE_CA_CERT=certs/aiven-ca.pem
+# Staff sign in with email + password: set the owner's with `node scripts/staff-password.mjs <email>`.
+# OWNER_EMAIL=owner@example.com   (only with Cloudflare Access: first Access sign-in becomes the owner)
+# Cloudflare Access (optional extra layer: SSO with MFA)
+# CF_ACCESS_TEAM_DOMAIN=https://yourteam.cloudflareaccess.com
+# CF_ACCESS_AUD=
+# Razorpay
+# RAZORPAY_KEY_ID=rzp_test_xxx
+# RAZORPAY_KEY_SECRET=
+# RAZORPAY_WEBHOOK_SECRET=
+# WhatsApp Cloud API (set WHATSAPP_PROVIDER=meta in wrangler vars)
+# WA_PHONE_NUMBER_ID=
+# WA_ACCESS_TOKEN=
+# WA_APP_SECRET=
+# WA_VERIFY_TOKEN=
+# Product photos: uploaded to a PUBLIC GitHub repository, fixed in code (src/shared/photos.ts); the database keeps
+# only the end of each link (docs/IMAGES.md).
+# Token: GitHub → Settings → Developer settings → Fine-grained tokens; only that repository; "Contents: Read and write".
+# GITHUB_TOKEN=github_pat_xxx
+# Turnstile
+# TURNSTILE_SITE_KEY=
+# TURNSTILE_SECRET_KEY=

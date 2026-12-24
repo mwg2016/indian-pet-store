@@ -1,0 +1,24 @@
+// Hono API Worker: /api/*, /mcp*, /webhooks/* and the single cron.
+// Phase 0: dev only. Staging/production get their own `env` blocks, D1 and R2 in Phase 1.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "petcare-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "petcare-dev",
+      // Placeholder until `wrangler d1 create petcare-dev` runs on the owner's account.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "../../packages/db/migrations"
+    }
+  ],
+  "vars": {
+    // Spike only: the web Worker's origin while both run on workers.dev. With one custom domain
+    // (/api/* routed here) the API is same-origin and this goes away.
+    "WEB_ORIGIN": "http://localhost:3000"
+  },
+  "triggers": { "crons": ["*/10 * * * *"] }
+}

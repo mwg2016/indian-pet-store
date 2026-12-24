@@ -1,0 +1,22 @@
+packages:
+  - apps/*
+  - packages/*
+
+# Only these packages may run install scripts (native binaries for the build tools).
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: true
+  "@tailwindcss/oxide": true
+
+# pnpm skips releases younger than its minimum age; these pinned versions are newer than that
+# window and are the same ones the existing app already uses.
+minimumReleaseAgeExclude:
+  - "@cloudflare/workers-utils@0.67.1"
+  - hono@5.0.5
+  - miniflare@5.20261217.1
+  - wrangler@4.176.2
+
+# Flat node_modules: Next's standalone output then has no symlinks, which OpenNext cannot create on
+# Windows without Developer Mode. Linux CI builds work either way.
+nodeLinker: hoisted
