@@ -118,19 +118,26 @@ admin.post("/op/:name", async (c) => {
 // Product images → GitHub images repository (lib/github.ts); the database keeps the link. Compressed in the
 // browser before upload; Workers never resize images.
 const IMAGE_TYPES: Record<string, string> = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/avif": "avif" };
+
+/** The uploaded picture of a multipart form, checked; `name` is its new file name without the extension. */
+async function uploadedImage(form: FormData, name: string) {
+  const file = form.get("file");
+  if (!(file instanceof File)) throw new AppError("VALIDATION_ERROR", "Attach an image file");
+  const ext = IMAGE_TYPES[file.type];
+  if (!ext) throw new AppError("VALIDATION_ERROR", "Use JPEG, PNG, WebP or AVIF");
+  if (file.size > 1.5 * 1024 * 1024) throw new AppError("VALIDATION_ERROR", "Image too large (max 1.5 MB after compression)");
+  return { key: `${name}.${ext}`, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type };
+}
+const uniqueName = () => `${Date.now().toString(36)}-${randomCode(6).toLowerCase()}`;
+
 admin.post("/products/:id/images", async (c) => {
   const ctx = c.get("ctx");
   requirePerm(ctx, "catalog:write");
   const productId = Number(c.req.param("id"));
   if (!(await first(c.env.DB, "SELECT 1 FROM products WHERE id = ?", productId))) throw new AppError("NOT_FOUND", "Product not found");
   const form = await c.req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) throw new AppError("VALIDATION_ERROR", "Attach an image file");
-  const ext = IMAGE_TYPES[file.type];
-  if (!ext) throw new AppError("VALIDATION_ERROR", "Use JPEG, PNG, WebP or AVIF");
-  if (file.size > 1.5 * 1024 * 1024) throw new AppError("VALIDATION_ERROR", "Image too large (max 1.5 MB after compression)");
-  const key = `${PHOTO_REPO.folder}/${productId}/${Date.now().toString(36)}-${randomCode(6).toLowerCase()}.${ext}`;
-  const images = await addProductImage(ctx, productId, { key, data: new Uint8Array(await file.arrayBuffer()), contentType: file.type }, String(form.get("alt") ?? "") || undefined);
+  const image = await uploadedImage(form, `${PHOTO_REPO.folder}/${productId}/${uniqueName()}`);
+  const images = await addProductImage(ctx, productId, image, String(form.get("alt") ?? "") || undefined);
   return c.json({ result: images });
 });
 
@@ -141,15 +148,20 @@ admin.post("/products/:id/description-images", async (c) => {
   requirePerm(ctx, "catalog:write");
   const productId = Number(c.req.param("id"));
   if (!(await first(c.env.DB, "SELECT 1 FROM products WHERE id = ?", productId))) throw new AppError("NOT_FOUND", "Product not found");
-  const form = await c.req.formData();
-  const file = form.get("file");
-  if (!(file instanceof File)) throw new AppError("VALIDATION_ERROR", "Attach an image file");
-  const ext = IMAGE_TYPES[file.type];
-  if (!ext) throw new AppError("VALIDATION_ERROR", "Use JPEG, PNG, WebP or AVIF");
-  if (file.size > 1.5 * 1024 * 1024) throw new AppError("VALIDATION_ERROR", "Image too large (max 1.5 MB after compression)");
-  const key = `${PHOTO_REPO.folder}/${productId}/d-${Date.now().toString(36)}-${randomCode(6).toLowerCase()}.${ext}`;
-  const gh = await putGithubFile(c.env, key, new Uint8Array(await file.arrayBuffer()), `Add description picture for product ${productId}`);
+  const image = await uploadedImage(await c.req.formData(), `${PHOTO_REPO.folder}/${productId}/d-${uniqueName()}`);
+  const gh = await putGithubFile(c.env, image.key, image.data, `Add description picture for product ${productId}`);
   await audit(ctx, { action: "product.description_image_add", resourceType: "product", resourceId: productId, after: { url: photoKey(gh.url) } });
+  return c.json({ result: { url: gh.url } });
+});
+
+// A category's photo (the home page's "Shop by category" tile). The Categories screen uploads it when staff
+// press Save, then saves the category with the returned link (stored short by manage_category).
+admin.post("/categories/images", async (c) => {
+  const ctx = c.get("ctx");
+  requirePerm(ctx, "catalog:write");
+  const image = await uploadedImage(await c.req.formData(), `${PHOTO_REPO.folder}/categories/${uniqueName()}`);
+  const gh = await putGithubFile(c.env, image.key, image.data, "Add category photo");
+  await audit(ctx, { action: "category.image_add", resourceType: "category", after: { url: photoKey(gh.url) } });
   return c.json({ result: { url: gh.url } });
 });
 

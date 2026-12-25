@@ -39,10 +39,13 @@ function usePopular() {
   return useFetch("home:popular", () => storeApi.get<Page<ProductSummary>>("/products", { sort: "popular", in_stock: 1, limit: 48 }));
 }
 
-/** A product's pack (or photo), sized by its parent. */
-function ProductArt({ p }: { p: ProductSummary }) {
+/**
+ * A product's pack (or photo), sized by its parent. `blend` is for coloured backgrounds such as the hero:
+ * catalogue photos come on white, and multiplying them into the background drops that white box.
+ */
+function ProductArt({ p, blend = false }: { p: ProductSummary; blend?: boolean }) {
   return p.primary_image_url ? (
-    <img src={p.primary_image_url} alt="" loading="lazy" decoding="async" className="aspect-[200/260] h-auto w-full object-contain" />
+    <img src={p.primary_image_url} alt="" loading="lazy" decoding="async" className={`aspect-[200/260] h-auto w-full object-contain${blend ? " mix-blend-multiply" : ""}`} />
   ) : (
     <Pack {...lookOf(p)} brand={p.brand ?? ""} title={p.name} size={p.pack_title ?? ""} rx={p.medicine_class === "prescription"} />
   );
@@ -69,13 +72,15 @@ function HeroPacks({ items }: { items: ProductSummary[] }) {
   const back = pick("bag", "pouch");
   const bottle = pick("bottle");
   const box = pick("box");
-  const art = (p: ProductSummary | null, fallback: Parameters<typeof Pack>[0]) => (p ? <ProductArt p={p} /> : <Pack {...fallback} />);
+  const art = (p: ProductSummary | null, fallback: Parameters<typeof Pack>[0]) => (p ? <ProductArt p={p} blend /> : <Pack {...fallback} />);
   return (
     <div className="relative flex w-full items-end justify-center pb-[5%]" aria-hidden="true">
       <div className="mr-[-4%] mb-[3%] w-[31%]">{art(back, { kind: "bag", tone: "#4B4453" })}</div>
       <div className="relative w-[47%]">{art(big, { kind: "bag", tone: "#8C3F2E" })}</div>
       <div className="relative mb-[1%] ml-[-4%] w-[22%]">{art(bottle, { kind: "bottle", tone: "#2C6562" })}</div>
-      <div className="absolute bottom-0 left-[9%] w-[27%]">{art(box, { kind: "box", tone: "#2C6562" })}</div>
+      {/* The carton stands in front of the big bag. Blended photos show through each other there, so a
+          catalogue photo leaves that spot empty; drawn pack artwork is opaque and still fills it. */}
+      {!box?.primary_image_url && <div className="absolute bottom-0 left-[9%] w-[27%]">{art(box, { kind: "box", tone: "#2C6562" })}</div>}
     </div>
   );
 }

@@ -160,6 +160,27 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       }
     });
 
+    it("keeps a category photo short in the database and a product's manufacturer on its page", async () => {
+      const full = "https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/categories/c1.webp";
+      const imageOf = async (id: number) => (await q("SELECT image_url FROM categories WHERE id = ?", id))[0].image_url;
+      const cat = await op("manage_category", { action: "create", name: "Photo Test Category", image_url: full });
+      expect(cat.image_url).toBe(full);
+      expect(await imageOf(cat.id)).toBe("categories/c1.webp");
+      expect((await op("list_categories", { include_inactive: true })).find((c: any) => c.id === cat.id).image_url).toBe(full);
+      // A link from elsewhere stays whole; saving with no photo clears it.
+      await op("manage_category", { action: "update", id: cat.id, image_url: "https://cdn.example.com/x.png" });
+      expect(await imageOf(cat.id)).toBe("https://cdn.example.com/x.png");
+      await op("manage_category", { action: "update", id: cat.id, image_url: null });
+      expect(await imageOf(cat.id)).toBeNull();
+
+      await op("update_product", { product_id: productId, patch: { manufacturer: "Testco Foods Pvt Ltd, Pune" } });
+      const product = await op("get_product", { id: productId });
+      expect(product.manufacturer).toBe("Testco Foods Pvt Ltd, Pune");
+      expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBe("Testco Foods Pvt Ltd, Pune");
+      await op("update_product", { product_id: productId, patch: { manufacturer: null } });
+      expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBeNull();
+    });
+
     let orderId = 0;
     let orderNumber = "";
     let customerId = 0;

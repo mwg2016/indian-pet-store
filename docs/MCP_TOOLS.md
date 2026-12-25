@@ -85,6 +85,7 @@ Create a product (as draft) with optional variants. Money in paise, GST in basis
 | `tags` | string[] |  |  |
 | `medicine_class` | `ordinary` \| `otc` \| `prescription` \| `restricted` \| `unclassified` |  | ordinary = food/supplies. Any other class is a regulated item, blocked until compliance clears it. |
 | `storage_instructions` | string \| null |  |  |
+| `manufacturer` | string \| null |  | Manufacturer as printed on the pack (name, address, licence number). Shown in the product's details table. |
 | `hsn_code` | string \| null |  |  |
 | `tax_rate_bp` | integer |  | GST in basis points, e.g. 1800 = 18% |
 | `variants` | object[] |  |  |

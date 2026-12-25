@@ -109,6 +109,7 @@ export interface ProductDetail {
   medicine_class: MedicineClass;
   requires_prescription: boolean;
   storage_instructions: string | null;
+  manufacturer?: string | null;
   tax_rate_bp: number;
   images: { url: string; alt: string | null; label?: string | null }[];
   variants: Variant[];

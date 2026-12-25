@@ -14,6 +14,7 @@ https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/  6345/
   folder `products`. Uploads go there and links are built from it.
 - **In the database:** `<product id>/<upload time>-<6 random letters>.<ext>`, in `products.images[].url`,
   `products.primary_image_url` and the `<img src>` of description pictures (those names start with `d-`).
+  Category photos are stored the same way in `categories.image_url`, as `categories/<upload time>-<random>.<ext>`.
 - **Sent out whole:** the Worker adds the fixed part to every link it sends to the storefront, the admin, MCP clients
   and the CSV export. When a description comes back from the editor, the fixed part is cut off again before saving.
 - **Other links stay whole:** the Shopify photos (`https://cdn.shopify.com/…`) and older `/media/…` uploads are
@@ -57,6 +58,17 @@ So a prescription is **encrypted before it leaves the Worker** (`src/worker/serv
    an unused file stays in the repository; nothing breaks.
 
 The token stays in the Worker (secret `GITHUB_TOKEN`); the browser never sees it.
+
+### Category photos
+
+Admin → Store → Categories → Edit → **Choose photo** → **Save**. The photo is shown on the home page's
+"Shop by category" tile (without one, the tile shows the category's best seller).
+
+- Nothing is uploaded when a photo is picked. On **Save** the browser compresses it (WebP, at most 800 px), sends it
+  to `POST /api/admin/categories/images`, and then saves the category with the returned link.
+- The file goes to `products/categories/<time>-<random>.<ext>`; `categories.image_url` stores
+  `categories/<time>-<random>.<ext>` and the Worker sends the full link, like product photos.
+- **Remove photo** + **Save** clears the link. The old file stays in the repository (unused, harmless).
 
 ## Setup (once)
 

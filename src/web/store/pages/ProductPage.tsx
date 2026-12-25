@@ -148,6 +148,7 @@ function ProductView({ p }: { p: ProductDetail }) {
   const ownIngredients = p.ingredients?.trim() || null;
   const feeding = p.feeding_guide?.trim() || null;
   const ownStorage = p.storage_instructions?.trim() || null;
+  const manufacturer = p.manufacturer?.trim() || null;
   const perUnit = variant ? unitPrice(variant) : null;
 
   const spec: Array<[string, ReactNode]> = [];
@@ -158,6 +159,7 @@ function ProductView({ p }: { p: ProductDetail }) {
     if (variant) spec.push(["Pack", variant.title]);
     if (variant?.expiry_date) spec.push(["Expiry", new Date(`${variant.expiry_date}T12:00:00+05:30`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "Asia/Kolkata" })]);
     if (storage) spec.push(["Storage", storage]);
+    if (manufacturer) spec.push(["Manufacturer", manufacturer]);
     if (variant) spec.push(["SKU", variant.sku]);
     if (config?.store.drug_licence) spec.push(["Sold by", `${config.store.name}, drug licence ${config.store.drug_licence}`]);
   } else {
@@ -169,8 +171,9 @@ function ProductView({ p }: { p: ProductDetail }) {
       if (variant.weight_grams && formatGrams(variant.weight_grams) !== variant.title.trim()) spec.push(["Net weight", formatGrams(variant.weight_grams)]);
       if (variant.pack_size && variant.pack_size > 1) spec.push(["Pack of", String(variant.pack_size)]);
       if (variant.expiry_date) spec.push(["Best before", istDate(`${variant.expiry_date}T12:00:00+05:30`)]);
-      spec.push(["SKU", variant.sku]);
     }
+    if (manufacturer) spec.push(["Manufacturer", manufacturer]);
+    if (variant) spec.push(["SKU", variant.sku]);
   }
   spec.push(["GST", `${(p.tax_rate_bp / 100).toFixed(p.tax_rate_bp % 100 ? 1 : 0)}%, included in the price`]);
 

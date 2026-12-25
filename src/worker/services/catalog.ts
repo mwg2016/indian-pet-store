@@ -43,6 +43,7 @@ export const ProductInput = z.object({
   tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   medicine_class: z.enum(MEDICINE_CLASSES).default("ordinary").describe("ordinary = food/supplies. Any other class is a regulated item, blocked until compliance clears it."),
   storage_instructions: z.string().max(1000).optional().nullable(),
+  manufacturer: z.string().trim().max(300).optional().nullable().describe("Manufacturer as printed on the pack (name, address, licence number). Shown in the product's details table."),
   hsn_code: z.string().trim().max(12).optional().nullable(),
   tax_rate_bp: z.number().int().min(0).max(2800).default(1800).describe("GST in basis points, e.g. 1800 = 18%"),
   variants: z.array(VariantInput).max(50).optional(),
@@ -78,12 +79,18 @@ export function slugify(s: string) {
 // database trigger products_json_check on every write.
 
 // ── Categories ──
+/** A category row as sent out: its photo (stored short, like product photos) gets the full link back. */
+export function withCategoryPhoto<T extends { image_url?: unknown } | null | undefined>(row: T): T {
+  return row && typeof row.image_url === "string" ? { ...row, image_url: photoUrl(row.image_url) } : row;
+}
+
 export async function listCategories(ctx: Ctx, opts: { include_inactive?: boolean } = {}) {
-  return all(
+  const rows = await all<Record<string, unknown>>(
     ctx.db,
     `SELECT c.*, (SELECT COUNT(*) FROM products p WHERE p.category_id = c.id AND p.status = 'published') AS product_count
      FROM categories c ${opts.include_inactive ? "" : "WHERE c.is_active = 1"} ORDER BY c.sort_order, c.name`,
   );
+  return rows.map(withCategoryPhoto);
 }
 
 export const CategoryInput = z.object({
@@ -100,6 +107,8 @@ export const CategoryInput = z.object({
 export async function manageCategory(ctx: Ctx, input: z.infer<typeof CategoryInput>) {
   requirePerm(ctx, "catalog:write");
   const now = nowIso();
+  // A GitHub photo link is stored without its fixed part (shared/photos.ts); other links stay whole.
+  if (input.image_url) input = { ...input, image_url: photoKey(input.image_url) };
   if (input.action === "create") {
     assert(input.name, invalid("name is required"));
     const slug = input.slug || slugify(input.name);
@@ -110,7 +119,7 @@ export async function manageCategory(ctx: Ctx, input: z.infer<typeof CategoryInp
     );
     const id = r.meta.last_row_id;
     await audit(ctx, { action: "category.create", resourceType: "category", resourceId: id, after: input });
-    return first(ctx.db, "SELECT * FROM categories WHERE id = ?", id);
+    return withCategoryPhoto(await first(ctx.db, "SELECT * FROM categories WHERE id = ?", id));
   }
   assert(input.id, invalid("id is required"));
   const before = await first(ctx.db, "SELECT * FROM categories WHERE id = ?", input.id);
@@ -131,7 +140,7 @@ export async function manageCategory(ctx: Ctx, input: z.infer<typeof CategoryInp
   }
   const after = await first(ctx.db, "SELECT * FROM categories WHERE id = ?", input.id);
   await audit(ctx, { action: `category.${input.action}`, resourceType: "category", resourceId: input.id, before, after });
-  return after;
+  return withCategoryPhoto(after);
 }
 
 // ── Products ──
@@ -203,10 +212,10 @@ export async function createProduct(ctx: Ctx, input: z.infer<typeof ProductInput
   for (const v of input.variants ?? []) if (v.price_paise > v.mrp_paise) throw invalid(`Price exceeds MRP for SKU ${v.sku}`);
   const r = await run(
     ctx.db,
-    `INSERT INTO products (slug, name, brand, category_id, pet_type, description, tags, status, medicine_class, storage_instructions, hsn_code, tax_rate_bp, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?, 'draft', ?,?,?,?,?,?)`,
+    `INSERT INTO products (slug, name, brand, category_id, pet_type, description, tags, status, medicine_class, storage_instructions, manufacturer, hsn_code, tax_rate_bp, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?, 'draft', ?,?,?,?,?,?,?)`,
     slug, input.name, input.brand ?? null, input.category_id ?? null, input.pet_type, storedDescription(input.description), JSON.stringify(input.tags ?? []),
-    input.medicine_class, input.storage_instructions ?? null, input.hsn_code ?? null, input.tax_rate_bp, now, now,
+    input.medicine_class, input.storage_instructions ?? null, input.manufacturer || null, input.hsn_code ?? null, input.tax_rate_bp, now, now,
   );
   const id = r.meta.last_row_id as number;
   const stmts: DbStatement[] = [];
@@ -296,6 +305,7 @@ export async function duplicateProduct(ctx: Ctx, id: number) {
     tags: src.tags,
     medicine_class: src.medicine_class,
     storage_instructions: src.storage_instructions,
+    manufacturer: src.manufacturer ?? null,
     hsn_code: src.hsn_code,
     tax_rate_bp: src.tax_rate_bp,
     variants: (src.variants as any[]).map((v) => ({
@@ -638,6 +648,7 @@ export async function publicGetProduct(db: Db, slug: string) {
     medicine_class: p.medicine_class,
     requires_prescription: p.medicine_class === "prescription",
     storage_instructions: p.storage_instructions,
+    manufacturer: p.manufacturer ?? null,
     tax_rate_bp: p.tax_rate_bp,
     images,
     variants: variants.map((v) => ({

@@ -1,10 +1,17 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { useSession } from "../../session";
 import { EmptyState, ErrorBanner, Field, Modal, PageHeader, Spinner, useAsync } from "../../ui";
 import { ConfirmModal, describeError, isDirty, useRun } from "../_ops/common";
+import { compressImage } from "./imageCompress";
 import { CARD, H2, ROW, S } from "./look";
+
+/** A photo picked in the editor but not uploaded yet: it goes to GitHub only when staff press Save. */
+interface PickedPhoto {
+  file: File;
+  url: string;
+}
 
 interface Cat {
   id: number;
@@ -39,30 +46,59 @@ export default function Categories() {
   const [error, setError] = useState<string | null>(null);
   const [toggle, setToggle] = useState<Cat | null>(null);
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState<PickedPhoto | null>(null);
+  const photoRef = useRef<PickedPhoto | null>(null);
   const { busy, run } = useRun();
 
   const cats = list.data ?? [];
   const roots = cats.filter((c) => !c.parent_id || !cats.some((x) => x.id === c.parent_id));
   const children = (id: number) => cats.filter((c) => c.parent_id === id);
 
+  /** Replaces the picked photo, freeing the old preview. */
+  const pickPhoto = (next: PickedPhoto | null) => {
+    if (photoRef.current) URL.revokeObjectURL(photoRef.current.url);
+    photoRef.current = next;
+    setPhoto(next);
+  };
+  useEffect(() => () => { if (photoRef.current) URL.revokeObjectURL(photoRef.current.url); }, []);
+
   const open = (c?: Cat) => {
     setError(null);
+    pickPhoto(null);
     const next: Draft = c
       ? { id: c.id, name: c.name, slug: c.slug, description: c.description ?? "", parent_id: c.parent_id ? String(c.parent_id) : "", image_url: c.image_url ?? "", sort_order: String(c.sort_order ?? 0) }
       : { name: "", slug: "", description: "", parent_id: "", image_url: "", sort_order: String((cats.at(-1)?.sort_order ?? 0) + 1) };
     setInitial(next);
     setDraft(next);
   };
-  const dirty = !!draft && isDirty(initial, draft);
+  const close = () => {
+    pickPhoto(null);
+    setDraft(null);
+  };
+  const dirty = !!draft && (isDirty(initial, draft) || !!photo);
+  const shownPhoto = photo?.url ?? draft?.image_url ?? "";
+
+  const choosePhoto = (file: File | undefined) => {
+    if (!file || !draft) return;
+    setError(null);
+    if (!file.type.startsWith("image/") && !/\.(heic|heif)$/i.test(file.name)) return setError(`${file.name} is not an image file`);
+    pickPhoto({ file, url: URL.createObjectURL(file) });
+  };
 
   const save = async () => {
     if (!draft) return;
     setError(null);
     if (draft.name.trim().length < 2) return setError("Name must be at least 2 characters");
     if (draft.slug && !/^[a-z0-9-]+$/.test(draft.slug)) return setError("Slug: lowercase letters, digits and hyphens only");
-    if (draft.image_url && !/^https?:\/\//.test(draft.image_url)) return setError("Image URL must start with https://");
     setSaving(true);
     try {
+      let imageUrl = draft.image_url.trim() || null;
+      if (photo) {
+        // A tile is at most ~200 px wide, so 800 px is plenty, even on sharp screens.
+        const fd = new FormData();
+        fd.append("file", await compressImage(photo.file, { maxDim: 800, targetBytes: 400_000 }));
+        imageUrl = (await adminApi.upload<{ url: string }>("/categories/images", fd)).url;
+      }
       await adminApi.op("manage_category", {
         action: draft.id ? "update" : "create",
         id: draft.id,
@@ -70,10 +106,10 @@ export default function Categories() {
         slug: draft.slug.trim() || undefined,
         description: draft.description.trim() || null,
         parent_id: draft.parent_id ? Number(draft.parent_id) : null,
-        image_url: draft.image_url.trim() || null,
+        image_url: imageUrl,
         sort_order: Number(draft.sort_order) || 0,
       });
-      setDraft(null);
+      close();
       void list.reload();
     } catch (e) {
       setError(describeError(e));
@@ -88,6 +124,7 @@ export default function Categories() {
         <div className="min-w-0 flex-1" style={{ paddingLeft: depth * 22 }}>
           <div className="flex flex-wrap items-center gap-2">
             {depth > 0 && <span className="text-faint" aria-hidden>└</span>}
+            {c.image_url && <img src={c.image_url} alt="" width={28} height={28} loading="lazy" className="size-7 rounded-[4px] border border-line bg-white object-contain" />}
             <strong className={`font-semibold ${c.is_active ? "" : "text-muted"}`}>{c.name}</strong>
             <span className="badge text-ink" style={{ background: c.is_active ? "#DCEBE2" : "#DFE3DF" }}>{c.is_active ? "In the menu" : "Hidden"}</span>
           </div>
@@ -134,11 +171,11 @@ export default function Categories() {
 
       <Modal
         open={!!draft}
-        onClose={() => setDraft(null)}
+        onClose={close}
         title={draft?.id ? "Edit category" : "New category"}
         footer={
           <>
-            <button className="btn-secondary" onClick={() => setDraft(null)}>Cancel</button>
+            <button className="btn-secondary" onClick={close}>Cancel</button>
             <button className="btn-primary" disabled={saving || !dirty} onClick={save}>{saving ? "Saving…" : "Save"}</button>
           </>
         }
@@ -160,7 +197,33 @@ export default function Categories() {
               )}
             </Field>
             <Field label="Display order">{(id) => <input id={id} className="input" inputMode="numeric" value={draft.sort_order} onChange={(e) => setDraft({ ...draft, sort_order: e.target.value })} />}</Field>
-            <Field label="Image URL (optional)">{(id) => <input id={id} className="input" type="url" value={draft.image_url} onChange={(e) => setDraft({ ...draft, image_url: e.target.value })} placeholder="https://…" />}</Field>
+            <Field label="Photo (optional)" className="sm:col-span-2" hint={photo ? "Uploads when you press Save." : "Shown on the home page’s “Shop by category” tile. Without one, the tile shows the category’s best seller."}>
+              {(id) => (
+                <div className="flex flex-wrap items-center gap-4">
+                  <span className="flex h-[104px] w-[80px] shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-line bg-white">
+                    {shownPhoto ? <img src={shownPhoto} alt={`${draft.name || "Category"} photo`} className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[13px] text-muted">No photo</span>}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <label className="btn-secondary cursor-pointer">
+                      <input id={id} type="file" accept="image/jpeg,image/png,image/webp,image/avif,.heic,.heif" className="sr-only" onChange={(e) => { choosePhoto(e.target.files?.[0]); e.target.value = ""; }} />
+                      {shownPhoto ? "Change photo" : "Choose photo"}
+                    </label>
+                    {shownPhoto && (
+                      <button
+                        type="button"
+                        className="min-h-11 font-semibold text-red-deep underline underline-offset-4"
+                        onClick={() => {
+                          if (photo) pickPhoto(null);
+                          else setDraft({ ...draft, image_url: "" });
+                        }}
+                      >
+                        {photo ? "Undo" : "Remove photo"}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </Field>
             <Field label="Description (optional)" className="sm:col-span-2">
               {(id) => <textarea id={id} className="input min-h-20" maxLength={2000} value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />}
             </Field>

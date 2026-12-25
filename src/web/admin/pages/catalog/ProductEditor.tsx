@@ -39,6 +39,7 @@ interface Form {
   tags: string;
   medicine_class: string;
   storage_instructions: string;
+  manufacturer: string;
   hsn_code: string;
   tax_rate_bp: string;
 }
@@ -56,6 +57,7 @@ function toForm(p: Product | null): Form {
     tags: ((p?.tags as string[]) ?? []).join(", "),
     medicine_class: p?.medicine_class ?? "ordinary",
     storage_instructions: p?.storage_instructions ?? "",
+    manufacturer: p?.manufacturer ?? "",
     hsn_code: p?.hsn_code ?? "",
     tax_rate_bp: String(p?.tax_rate_bp ?? 1800),
   };
@@ -72,6 +74,7 @@ function toPayload(f: Form) {
     tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 30),
     medicine_class: f.medicine_class,
     storage_instructions: f.storage_instructions.trim() || null,
+    manufacturer: f.manufacturer.trim() || null,
     hsn_code: f.hsn_code.trim() || null,
     tax_rate_bp: Number(f.tax_rate_bp),
   };
@@ -422,6 +425,9 @@ export default function ProductEditor() {
                 </Field>
                 <Field label="Storage instructions">
                   {(id) => <input id={id} className="input" maxLength={1000} value={form.storage_instructions} onChange={set("storage_instructions")} placeholder="e.g. Store in a cool, dry place" />}
+                </Field>
+                <Field label="Manufacturer" hint="As printed on the pack: name, address and licence number. Shown in the product’s details.">
+                  {(id) => <input id={id} className="input" maxLength={300} value={form.manufacturer} onChange={set("manufacturer")} />}
                 </Field>
               </div>
               <p className={S}>Prices include GST; the invoice shows the GST portion.</p>

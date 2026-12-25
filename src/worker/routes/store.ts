@@ -6,7 +6,7 @@ import { verifyToken } from "../lib/crypto";
 import { AppError, invalid } from "../lib/errors";
 import { maskPhone } from "../lib/phone";
 import { customerFromSession, customerOrderHistory, requestOtp, revokeCustomerSession, verifyOtp } from "../services/access";
-import { PublicListInput, publicFacets, publicGetProduct, publicListProducts } from "../services/catalog";
+import { PublicListInput, publicFacets, publicGetProduct, publicListProducts, withCategoryPhoto } from "../services/catalog";
 import { CONSENT_CATEGORIES, currentConsents, recordConsent } from "../services/customers";
 import { lookupPincode } from "../services/delivery";
 import { CheckoutInput, checkout, initOnlinePayment, orderLink, publicOrderView } from "../services/orders";
@@ -31,7 +31,8 @@ store.get("/config", async (c) => {
 
 store.get("/categories", async (c) => {
   cache(c, 120);
-  return c.json(await all(c.env.DB, "SELECT id, name, slug, description, image_url, parent_id FROM categories WHERE is_active = 1 ORDER BY sort_order, name"));
+  const rows = await all<Record<string, unknown>>(c.env.DB, "SELECT id, name, slug, description, image_url, parent_id FROM categories WHERE is_active = 1 ORDER BY sort_order, name");
+  return c.json(rows.map(withCategoryPhoto));
 });
 
 store.get("/products", async (c) => {
