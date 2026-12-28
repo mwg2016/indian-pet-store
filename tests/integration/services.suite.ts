@@ -181,25 +181,42 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBeNull();
     });
 
-    it("product import creates a category it does not know yet, once, and says so in the preview", async () => {
-      const head = "product_slug,product_name,category_slug,sku,variant_title,mrp_paise,price_paise";
-      const csv = [head, "imp-cat-a,Import Cat A,import-new-shelf,IMPCAT-A,1 kg,50000,45000", "imp-cat-b,Import Cat B,import-new-shelf,IMPCAT-B,2 kg,90000,80000", "imp-cat-c,Import Cat C,Bad Slug!,IMPCAT-C,1 kg,100,100"].join("\n");
+    it("product import creates a category it does not know yet, once, and adds photo links without duplicates", async () => {
+      const head = "product_slug,product_name,category_slug,sku,variant_title,mrp_paise,price_paise,image_urls";
+      const a1 = "https://cdn.example.com/imp/a1.jpg?width=800", a2 = "https://cdn.example.com/imp/a2.jpg";
+      const csv = [head,
+        `imp-cat-a,Import Cat A,import-new-shelf,IMPCAT-A,1 kg,50000,45000,${a1}|${a2}|${a1}`,
+        "imp-cat-b,Import Cat B,import-new-shelf,IMPCAT-B,2 kg,90000,80000,",
+        "imp-cat-c,Import Cat C,Bad Slug!,IMPCAT-C,1 kg,100,100,",
+        "imp-cat-d,Import Cat D,,IMPCAT-D,1 kg,100,100,http://insecure.example.com/d.jpg"].join("\n");
       const pre = await importProducts(ctx, csv, "preview");
-      expect(pre.results.filter((r) => r.action === "create").map((r) => r.warning)).toEqual(Array(2).fill('New category "Import new shelf" (import-new-shelf) will be created'));
+      const newCat = 'New category "Import new shelf" (import-new-shelf) will be created';
+      expect(pre.results.filter((r) => r.action === "create").map((r) => r.warning)).toEqual([`${newCat}. 2 photos will be added`, newCat]);
       expect(pre.results.find((r) => r.sku === "IMPCAT-C")?.error).toMatch(/category_slug may only hold/);
+      expect(pre.results.find((r) => r.sku === "IMPCAT-D")?.error).toMatch(/image_urls: not an https link/);
       expect(await q("SELECT id FROM categories WHERE slug = 'import-new-shelf'")).toHaveLength(0);
 
       const done = await importProducts(ctx, csv, "apply");
-      expect(done.errors).toBe(1);
+      expect(done.errors).toBe(2);
       expect(done.results.filter((r) => r.action === "created")).toHaveLength(2);
+      expect(done.results.find((r) => r.sku === "IMPCAT-A")?.warning).toBe('New category "Import new shelf" (import-new-shelf) created. 2 photos added');
       const cats = await q("SELECT id, name, parent_id FROM categories WHERE slug = 'import-new-shelf'");
       expect(cats).toHaveLength(1);
       expect(cats[0]).toMatchObject({ name: "Import new shelf", parent_id: null });
       const placed = await q("SELECT slug, category_id, status FROM products WHERE slug IN ('imp-cat-a', 'imp-cat-b') ORDER BY slug");
       expect(placed.map((p: any) => [p.slug, Number(p.category_id), p.status])).toEqual([["imp-cat-a", Number(cats[0].id), "draft"], ["imp-cat-b", Number(cats[0].id), "draft"]]);
-      // Importing again finds the category: nothing new is created.
+      const photosOf = async () => (await op("get_product", { slug: "imp-cat-a" })).images.map((im: any) => [im.url, im.alt]);
+      expect(await photosOf()).toEqual([[a1, "Import Cat A"], [a2, "Import Cat A"]]);
+
+      // Importing again finds the category and the photos: nothing new is created or added.
       const again = await importProducts(ctx, csv, "preview");
-      expect(again.results.filter((r) => r.warning?.startsWith("New category"))).toHaveLength(0);
+      expect(again.results.filter((r) => r.warning?.includes("New category") || r.warning?.includes("photo"))).toHaveLength(0);
+      await importProducts(ctx, csv, "apply");
+      expect(await photosOf()).toHaveLength(2);
+      // The export carries the same column, so an exported file imports back as it is.
+      const exported = await exportCsv(ctx, "products", {});
+      expect(exported.split("\r\n")[0].endsWith(",image_urls")).toBe(true);
+      expect(exported).toContain(`${a1}|${a2}`);
     });
 
     let orderId = 0;

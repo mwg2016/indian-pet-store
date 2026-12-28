@@ -2,10 +2,10 @@ import { all, audit, type Ctx, first, pick, requirePerm } from "../lib/context";
 import { parseCsv, toCsv } from "../lib/csv";
 import { invalid } from "../lib/errors";
 import { maskPhone, normalizePhone } from "../lib/phone";
-import { createProduct, manageCategory, manageVariant, MEDICINE_CLASSES, PET_TYPES, slugify, updateProduct } from "./catalog";
-import { expandPhotoLinks } from "../../shared/photos";
+import { addProductImageLinks, createProduct, IMAGE_LINKS_MAX, manageCategory, manageVariant, MEDICINE_CLASSES, PET_TYPES, slugify, updateProduct } from "./catalog";
+import { expandPhotoLinks, photoUrl } from "../../shared/photos";
 import { createCustomer, manageTags } from "./customers";
-import { findVariant, holdsSku, jpath, variantJoin } from "../lib/variants";
+import { findVariant, holdsSku, jpath, parseImages, variantJoin } from "../lib/variants";
 
 const MAX_ROWS = 1000;
 
@@ -16,9 +16,13 @@ export async function exportCsv(ctx: Ctx, kind: string, params: Record<string, s
       requirePerm(ctx, "catalog:read");
       const rows = await all(ctx.db, `SELECT p.slug AS product_slug, p.name AS product_name, p.brand, c.slug AS category_slug, p.pet_type, p.medicine_class, p.hsn_code, p.tax_rate_bp, p.status,
           p.description, ${pick(ctx.db, `REPLACE(REPLACE(REPLACE(p.tags, '["', ''), '"]', ''), '","', '|')`, "(SELECT string_agg(t.value, '|') FROM jsonb_array_elements_text(p.tags) AS t(value))")} AS tags, v.sku, v.title AS variant_title, v.barcode, v.weight_grams, v.mrp_paise, v.price_paise,
-          v.stock_on_hand, v.stock_reserved, v.low_stock_threshold, v.expiry_date
+          v.stock_on_hand, v.stock_reserved, v.low_stock_threshold, v.expiry_date,
+          ${pick(ctx.db,
+            "(SELECT group_concat(u, '|') FROM (SELECT json_extract(value, '$.url') AS u FROM json_each(p.images) ORDER BY json_extract(value, '$.sort_order'), json_extract(value, '$.id')))",
+            "(SELECT string_agg(x.value->>'url', '|' ORDER BY (x.value->>'sort_order')::bigint, (x.value->>'id')::bigint) FROM jsonb_array_elements(p.images) AS x(value))")} AS image_urls
         FROM products p ${variantJoin()} LEFT JOIN categories c ON c.id = p.category_id ORDER BY p.id, v.sort_order, v.id`);
-      return toCsv((rows as any[]).map((r) => ({ ...r, description: expandPhotoLinks(r.description) })));
+      // image_urls: the photos as full links (a GitHub photo is stored short), the same column the import reads.
+      return toCsv((rows as any[]).map((r) => ({ ...r, description: expandPhotoLinks(r.description), image_urls: r.image_urls ? String(r.image_urls).split("|").map((u) => photoUrl(u)).join("|") : "" })));
     }
     case "stock": {
       requirePerm(ctx, "catalog:read");
@@ -62,6 +66,16 @@ export async function exportCsv(ctx: Ctx, kind: string, params: Record<string, s
   }
 }
 
+/** A photo link the import accepts: https, at most 1000 characters. */
+function isPhotoLink(u: string): boolean {
+  if (u.length > 1000) return false;
+  try {
+    return new URL(u).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
 /** "leashes-collars-and-harnesses" → "Leashes collars and harnesses": the name of a category the import creates. */
 function categoryNameFromSlug(slug: string): string {
   const words = slug.split("-").filter(Boolean).join(" ");
@@ -71,6 +85,8 @@ function categoryNameFromSlug(slug: string): string {
 // ── Product import (one row per variant; upsert by slug + SKU) ──
 // A category_slug that no category has yet is created (top level, named from the slug) when the import is applied;
 // the preview says so on each of its rows. Staff can rename it or move it under a parent in Categories afterwards.
+// image_urls (the product's first row): https photo links separated by |, added after the product's photos; a link it
+// already shows is skipped. Nothing is uploaded: the photos stay where the links point.
 export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "apply") {
   requirePerm(ctx, "catalog:write");
   const rows = parseCsv(csv);
@@ -98,6 +114,10 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
       list.forEach((x) => err(x.row, x.r.sku, `category_slug may only hold letters, digits and -: ${head.category_slug}`));
       continue;
     }
+    const imageLinks = [...new Set((head.image_urls ?? "").split("|").map((u) => u.trim()).filter(Boolean))];
+    const badLink = imageLinks.find((u) => !isPhotoLink(u));
+    if (badLink) { list.forEach((x) => err(x.row, x.r.sku, `image_urls: not an https link: ${badLink.slice(0, 120)}`)); continue; }
+    if (imageLinks.length > IMAGE_LINKS_MAX) { list.forEach((x) => err(x.row, x.r.sku, `image_urls: at most ${IMAGE_LINKS_MAX} links per product`)); continue; }
     let category = catSlug ? categories.find((c) => c.slug === catSlug) : null;
     const newCategory = !!catSlug && !category;
     const existing = await first<{ id: number }>(ctx.db, "SELECT id FROM products WHERE slug = ?", slug);
@@ -126,26 +146,44 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
       hsn_code: head.hsn_code || null, tax_rate_bp: head.tax_rate_bp ? Number(head.tax_rate_bp) : 1800, description: head.description || null,
       tags: head.tags ? head.tags.split("|").map((t) => t.trim()).filter(Boolean) : [],
     };
+    const photos = (n: number, done: boolean) => (n ? `${n} photo${n === 1 ? "" : "s"} ${done ? "added" : "will be added"}` : undefined);
+    const note = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(". ") || undefined;
     if (mode === "preview") {
-      for (const v of variants) {
+      let newLinks = imageLinks.length;
+      if (existing && newLinks) {
+        const have = new Set(parseImages((await first<{ images: unknown }>(ctx.db, "SELECT images FROM products WHERE id = ?", existing.id))?.images).map((im) => photoUrl(im.url)));
+        newLinks = imageLinks.filter((u) => !have.has(u)).length;
+      }
+      for (const [i, v] of variants.entries()) {
         const ev = await first(ctx.db, `SELECT 1 FROM products p WHERE ${holdsSku(ctx.db, "p")}`, v.sku);
         const stockNote = ev && v.stock_on_hand ? "Stock for existing SKUs is not changed by import (use stock adjustment)" : undefined;
-        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: [categoryNote, stockNote].filter(Boolean).join(". ") || undefined });
+        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: note(categoryNote, i === 0 ? photos(newLinks, false) : undefined, stockNote) });
       }
       continue;
     }
+    /** Adds the row's photo links; a failure here leaves the product saved and says so on its first row. */
+    const addPhotos = async (productId: number): Promise<string | undefined> => {
+      if (!imageLinks.length) return undefined;
+      try {
+        return photos(await addProductImageLinks(ctx, productId, imageLinks, head.product_name), true);
+      } catch (e) {
+        return `Photos not added: ${(e as Error).message}`;
+      }
+    };
     try {
       if (!existing) {
-        await createProduct(ctx, { ...productData, slug, variants: variants.map(({ row: _r, ...v }) => v) } as any);
-        variants.forEach((v) => results.push({ row: v.row, sku: v.sku, action: "created", warning: categoryNote }));
+        const made = await createProduct(ctx, { ...productData, slug, variants: variants.map(({ row: _r, ...v }) => v) } as any);
+        const photoNote = await addPhotos(Number(made.id));
+        variants.forEach((v, i) => results.push({ row: v.row, sku: v.sku, action: "created", warning: note(categoryNote, i === 0 ? photoNote : undefined) }));
       } else {
         await updateProduct(ctx, existing.id, productData as any);
-        for (const v of variants) {
+        const photoNote = await addPhotos(existing.id);
+        for (const [i, v] of variants.entries()) {
           const ev = await findVariant(ctx.db, { sku: v.sku });
           const { row: _r, stock_on_hand, ...data } = v;
           if (ev) await manageVariant(ctx, { action: "update", variant_id: ev.id, data });
           else await manageVariant(ctx, { action: "create", product_id: existing.id, data: { ...data, stock_on_hand } });
-          results.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added", warning: categoryNote });
+          results.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added", warning: note(categoryNote, i === 0 ? photoNote : undefined) });
         }
       }
     } catch (e) {

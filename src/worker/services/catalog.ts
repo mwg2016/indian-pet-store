@@ -466,6 +466,45 @@ export async function addProductImage(ctx: Ctx, productId: number, file: { key: 
 }
 
 /** Removes the link first, then the file on GitHub (a failure there only leaves an unused file behind). */
+/** Most photo links one product import row may add. */
+export const IMAGE_LINKS_MAX = 20;
+
+/**
+ * Adds photos that are already on the web (https links, such as the product import's image_urls column) after a
+ * product's current photos, in the given order. Nothing is uploaded. A link the product already shows is skipped,
+ * so importing the same file twice adds nothing. A link into the store's photo repo is stored short, like an
+ * uploaded photo (shared/photos.ts); any other link is stored whole. Returns how many photos were added.
+ */
+export async function addProductImageLinks(ctx: Ctx, productId: number, urls: string[], alt?: string | null): Promise<number> {
+  requirePerm(ctx, "catalog:write");
+  const row = await first<{ images: unknown }>(ctx.db, "SELECT images FROM products WHERE id = ?", productId);
+  assert(row, notFound("Product"));
+  const have = new Set(parseImages(row.images).map((im) => photoUrl(im.url)));
+  const add = [...new Set(urls)].filter((u) => !have.has(u));
+  if (!add.length) return 0;
+  const now = nowIso();
+  await batch(ctx.db, [
+    ...add.map((url) =>
+      stmt(
+        ctx.db,
+        pick(ctx.db,
+          `UPDATE products SET images = json_insert(images, '$[#]', json_object(
+           'id', ${NEXT_ID(ctx.db, "images")}, 'url', ?, 'alt', ?, 'label', NULL, 'file_key', NULL, 'github_sha', NULL,
+           'sort_order', COALESCE((SELECT MAX(json_extract(value, '$.sort_order')) FROM json_each(products.images)), 0) + 1,
+           'created_at', ?)) WHERE id = ?`,
+          `UPDATE products SET images = images || jsonb_build_array(jsonb_build_object(
+           'id', ${NEXT_ID(ctx.db, "images")}, 'url', CAST(? AS TEXT), 'alt', CAST(? AS TEXT), 'label', NULL::text, 'file_key', NULL::text,
+           'github_sha', NULL::text,
+           'sort_order', COALESCE((SELECT MAX((x.value->>'sort_order')::bigint) FROM jsonb_array_elements(products.images) AS x(value)), 0) + 1,
+           'created_at', CAST(? AS TEXT))) WHERE id = ?`),
+        photoKey(url), alt ?? null, now, productId,
+      ),
+    ),
+    auditStmt(ctx, { action: "product.image_add", resourceType: "product", resourceId: productId, after: { links: add.map(photoKey) } }),
+  ]);
+  return add.length;
+}
+
 export async function removeProductImage(ctx: Ctx, imageId: number) {
   requirePerm(ctx, "catalog:write");
   const img = await first<{ product_id: number; url: string; file_key: string | null; github_path: string | null; github_sha: string | null }>(
