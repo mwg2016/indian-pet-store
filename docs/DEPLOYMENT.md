@@ -1,6 +1,45 @@
 # Deployment, operations, backup and rollback
 
-> **24 Dec 2026:** the database is Cloudflare D1 again ([D1.md](D1.md)). Product photos are uploaded to a public GitHub repository ([IMAGES.md](IMAGES.md)); prescriptions stay private in D1. Cloudflare R2 is not used.
+> **28 Dec 2026:** the store runs on **Aiven PostgreSQL** (schema `shop`, `DB_ENGINE=postgres`, [DATABASE_SWITCH.md](DATABASE_SWITCH.md)). To go live on that setup, follow [Going live on Aiven](#going-live-on-aiven-current-setup) below; sections 1–13 describe the D1 setup. Product photos and encrypted prescriptions are in the GitHub images repository ([IMAGES.md](IMAGES.md)). Cloudflare R2 is not used.
+
+## Going live on Aiven (current setup)
+
+`wrangler.jsonc → env.production` is already set for this: `DB_ENGINE` is `postgres`, the Worker reaches Aiven through a
+Hyperdrive binding, and without a domain the store runs on `workers.dev`. A D1 binding sits beside it, so changing
+`DB_ENGINE` to `d1` and deploying moves the site to Cloudflare D1 ([DATABASE_SWITCH.md](DATABASE_SWITCH.md#switch-live-site)).
+Run from the project folder in PowerShell, once:
+
+```powershell
+npx wrangler login                          # opens the browser; sign in to Cloudflare
+npx wrangler kv namespace create OAUTH_KV   # put the printed id in env.production.kv_namespaces
+node scripts/hyperdrive-create.mjs          # reads DATABASE_URL from .dev.vars; put the printed id in env.production.hyperdrive
+npx wrangler d1 create pet-care --location apac   # put the printed id in env.production.d1_databases (needed even while unused)
+npm run deploy:production                   # prints https://indian-pet-store.<subdomain>.workers.dev
+```
+
+Put that address in `env.production.vars.PUBLIC_BASE_URL`, then set the secrets and deploy again:
+
+```powershell
+npx wrangler secret put APP_SECRET --env production     # paste the SAME value as in .dev.vars
+npx wrangler secret put GITHUB_TOKEN --env production   # the same token as in .dev.vars
+npm run deploy:production
+```
+
+- `APP_SECRET` must be identical to the one in `.dev.vars`: prescriptions on GitHub are encrypted with it, and signed
+  order links and sessions depend on it. A different value makes existing prescriptions unreadable.
+- `DATABASE_URL` is not a Worker secret: Hyperdrive holds the connection.
+- Hyperdrive is created with caching off (the admin must never see results older than the last save), at most 5
+  connections to Aiven (the server allows 20 in all and is shared) and `sslmode=require`. Hyperdrive is included in the
+  Workers Free plan; that plan allows 100,000 database queries a day.
+- Staff sign in with the same email and password as locally: it is the same database.
+- The live site and `npm run dev:worker` use the same data. Anything done locally shows on the live site.
+- A new, empty database instead: `npm run db:migrate:pg` creates the tables (no store data, only the built-in roles,
+  page texts and attributes), then `node scripts/staff-password.mjs owner@example.com --name "Full name"` creates the
+  owner (with `DB_ENGINE=postgres` the script writes to `DATABASE_URL`). Make a new `APP_SECRET` for it, and a new
+  Hyperdrive.
+- Check: `https://<address>/api/health` returns `{"ok":true,"env":"production","db":"postgres"}`.
+- Later code changes: `npm run deploy:production`. New migrations, before deploying: `npm run db:migrate:pg`, and
+  `npm run db:migrate:remote` so the Cloudflare D1 stays ready for a switch.
 
 This guide takes the store from an empty Cloudflare account to production. On Cloudflare it uses one Worker, static assets, one D1 database, one KV namespace and one cron trigger. You need Node 20+ and a Cloudflare account. Run `npx wrangler login` once.
 

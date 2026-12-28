@@ -1,9 +1,10 @@
-// Shared by scripts/pg-migrate.mjs and scripts/pg-seed.mjs (Node only, never bundled into the Worker).
-// Reads DATABASE_URL from the environment or from .dev.vars, and builds node-postgres options
-// without ever printing the URL (it contains the database password).
+// Shared by the PostgreSQL scripts (pg-migrate, pg-seed, copy-db, staff-password, hyperdrive-create; Node only,
+// never bundled into the Worker). Reads DATABASE_URL from the environment or from .dev.vars, and builds
+// node-postgres options without ever printing the URL (it contains the database password).
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -73,4 +74,62 @@ export function clientOptions(url) {
   else if (sslmode === "verify-full" || sslmode === "verify-ca") ssl = { rejectUnauthorized: true };
   else if (sslmode !== "disable") ssl = { rejectUnauthorized: false };
   return { connectionString: u.toString(), ssl, connectionTimeoutMillis: 15_000, application_name: "petstore-scripts" };
+}
+
+/** The database the Worker runs on locally: DB_ENGINE from the environment or .dev.vars ("d1" when unset). */
+export function dbEngine() {
+  return String(process.env.DB_ENGINE || readVarsFile(resolve(ROOT, ".dev.vars")).DB_ENGINE || "d1").trim().toLowerCase();
+}
+
+/** `?` placeholders outside quoted text → $1, $2 … (node-postgres numbers its parameters). */
+export function numberParams(sql) {
+  let n = 0;
+  let quoted = false;
+  let out = "";
+  for (const ch of sql) {
+    if (ch === "'") quoted = !quoted;
+    out += ch === "?" && !quoted ? `$${++n}` : ch;
+  }
+  return out;
+}
+
+/**
+ * The store's tables in PostgreSQL (schema `shop`) with the same { all, batch, close } shape as openD1() in
+ * scripts/lib/d1.mjs, so one script works on either database: `?` placeholders, batch() = one transaction.
+ * One connection. Stops with a clear message when the tables are not there yet.
+ */
+export async function openPostgres(url = databaseUrl()) {
+  const client = new pg.Client({ ...clientOptions(url), application_name: "petstore-scripts" });
+  await client.connect();
+  try {
+    if (!(await client.query("SELECT to_regclass($1) AS t", [`${PG_SCHEMA}.users`])).rows[0].t) {
+      throw new Error(`The store's tables are not in schema ${PG_SCHEMA} yet: run \`npm run db:migrate:pg\` first.`);
+    }
+    await client.query(`SET search_path TO ${PG_SCHEMA}, public`);
+  } catch (e) {
+    await client.end().catch(() => {});
+    throw e;
+  }
+  const run = (sql, params) => client.query(numberParams(sql), params);
+  return {
+    async all(sql, ...params) {
+      return (await run(sql, params)).rows;
+    },
+    async batch(list) {
+      await client.query("BEGIN");
+      try {
+        const out = [];
+        for (const [sql, ...params] of list) {
+          const r = await run(sql, params);
+          out.push({ results: r.rows ?? [], changes: r.rowCount ?? 0 });
+        }
+        await client.query("COMMIT");
+        return out;
+      } catch (e) {
+        await client.query("ROLLBACK").catch(() => {});
+        throw e;
+      }
+    },
+    close: () => client.end(),
+  };
 }

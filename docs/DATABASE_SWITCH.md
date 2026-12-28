@@ -24,12 +24,36 @@ npm run db:copy -- --to d1                   # PostgreSQL → D1 (the local D1 m
 
 The copy reads the source only. It writes PostgreSQL in one transaction, so an error leaves it unchanged. Ids are kept and the identity sequences are moved past the largest id. For `--to d1`, first move `.wrangler/state/v3/d1` aside (keep it as a backup), then run `npm run db:migrate` and the copy.
 
+## Switch (live site)
+
+Production binds both databases (`wrangler.jsonc → env.production`): Aiven through `HYPERDRIVE` and the Cloudflare D1 database `pet-care` as `D1`. `env.production.vars.DB_ENGINE` picks the one the site uses. It is separate from the local switch in `.dev.vars`.
+
+1. In `wrangler.jsonc → env.production.vars`, set `"DB_ENGINE": "d1"` or `"DB_ENGINE": "postgres"`.
+2. `npm run deploy:production`.
+3. Open `https://<address>/api/health`: `"db"` names the database in use.
+
+Both bindings need real ids before any deploy, even the one not in use. Creating them costs nothing on the free plan:
+
+```powershell
+npx wrangler d1 create pet-care --location apac   # id → env.production.d1_databases (REPLACE_WITH_PROD_D1_ID)
+node scripts/hyperdrive-create.mjs                # id → env.production.hyperdrive (REPLACE_WITH_HYPERDRIVE_ID)
+```
+
+Before the site first runs on D1, create its tables and the owner:
+
+```powershell
+npm run db:migrate:remote
+node scripts/staff-password.mjs owner@example.com --name "Full name" --remote --env production
+```
+
+**The live databases do not share data either.** After a switch the site shows what that database holds; a D1 that was never filled is an empty store. `npm run db:copy` moves data only between PostgreSQL and the local D1, not the Cloudflare D1.
+
 ## How the Worker reaches PostgreSQL
 
 workerd, the Workers runtime, cannot verify Aiven's own certificate authority. So the Worker never connects to `DATABASE_URL` directly: it goes through the **Hyperdrive** binding `HYPERDRIVE`.
 
 - **Locally**, `npm run dev:worker` points that binding at `DATABASE_URL` from `.dev.vars`; wrangler makes the TLS connection. The URL is never printed. `wrangler.jsonc` holds only a placeholder. If the Worker is started another way (`npx wrangler dev`) with `DB_ENGINE=postgres`, API calls answer "start the Worker with `npm run dev:worker`".
-- **In production**, the Worker would need a real Hyperdrive config: `npx wrangler hyperdrive create …` with `--caching-disabled` and a small `--origin-connection-limit`. The Aiven server allows 20 connections, and only a few are free. Production in `wrangler.jsonc` is still D1, and it has no Hyperdrive binding yet.
+- **In production**, the binding points at a real Hyperdrive config made by `node scripts/hyperdrive-create.mjs`: caching off, at most 5 connections to Aiven (the server allows 20, and only a few are free), `sslmode=require`.
 - **One connection per request.** It opens on the first query and closes when the request, and any background work it started, has finished. Locally, each request spends about 0.6 s connecting to Aiven, so a page is slower than on local D1. In production, Hyperdrive keeps connections open.
 
 ## The PostgreSQL schema

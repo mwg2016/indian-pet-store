@@ -4,7 +4,7 @@ import { secureHeaders } from "hono/secure-headers";
 import { runCron } from "./cron";
 import type { Env } from "./env";
 import { MCP_SCOPES } from "./lib/context";
-import { withDb } from "./lib/db";
+import { engineOf, withDb } from "./lib/db";
 import { mcpApiHandler } from "./mcp/server";
 import { admin } from "./routes/admin";
 import { oauth } from "./routes/oauth";
@@ -37,7 +37,8 @@ app.route("/api/admin", admin);
 app.route("/webhooks", webhooks);
 app.route("/", oauth);
 app.route("/", seo);
-app.get("/api/health", (c) => c.json({ ok: true, env: c.env.ENVIRONMENT }));
+// `db` names the database DB_ENGINE picked, so a deploy can be checked after switching it.
+app.get("/api/health", (c) => c.json({ ok: true, env: c.env.ENVIRONMENT, db: engineOf(c.env) }));
 app.onError((e, c) => errorResponse(c, e));
 // Anything else falls through to the static SPA.
 app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));

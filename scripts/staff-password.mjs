@@ -6,10 +6,13 @@
 //   node scripts/staff-password.mjs owner@example.com --name "Asha Rao"   first owner of an empty store
 //   … --remote [--env production]          the Cloudflare D1 database instead of the local one
 //
-// The password is typed twice and never shown. It works on the local D1 database (the one `npm run dev:worker`
-// uses) unless --remote is given, signs that person out everywhere, clears a lockout and writes an audit log
-// entry. When the store has no staff at all yet, the email becomes the owner. All writes are one batch.
+// The password is typed twice and never shown. It works on the database `npm run dev:worker` uses: PostgreSQL
+// (DATABASE_URL, schema shop; the live site uses the same one) when DB_ENGINE=postgres in the environment or
+// .dev.vars, otherwise the local D1 database; --remote means the Cloudflare D1 database. It signs that person out
+// everywhere, clears a lockout and writes an audit log entry. When the store has no staff at all yet, the email
+// becomes the owner. All writes are one batch (one transaction on PostgreSQL).
 import { describeD1, openD1, targetFromArgs } from "./lib/d1.mjs";
+import { databaseUrl, dbEngine, describeTarget, maskSecrets, openPostgres, PG_SCHEMA } from "./lib/pg-env.mjs";
 import { hashPassword, passwordProblem } from "../src/worker/lib/password.ts";
 
 const args = process.argv.slice(2);
@@ -61,15 +64,16 @@ function askHidden(prompt) {
 }
 
 const target = targetFromArgs(args);
+const pgUrl = !target.remote && dbEngine() === "postgres" ? databaseUrl() : null;
 let db;
 
 async function main() {
-  console.log(`Database: ${describeD1(target)}`);
-  db = await openD1(target);
+  console.log(`Database: ${pgUrl ? `PostgreSQL ${describeTarget(pgUrl)}, schema ${PG_SCHEMA}` : describeD1(target)}`);
+  db = pgUrl ? await openPostgres(pgUrl) : await openD1(target);
   const found = (await db.all("SELECT id, name, role, status FROM users WHERE email = ?", email))[0];
   if (!found) {
     const { n } = (await db.all("SELECT COUNT(*) AS n FROM users"))[0];
-    if (n > 0) throw new Error("No staff account with this email. The owner adds staff in the admin panel (Staff users) and sets their password there.");
+    if (Number(n) > 0) throw new Error("No staff account with this email. The owner adds staff in the admin panel (Staff users) and sets their password there.");
     if (!name) throw new Error('This store has no staff yet, so this email will become the owner. Add their name: --name "Full name"');
   }
   console.log(found ? `Staff member: ${found.name} (${found.role}${found.status === "active" ? "" : `, ${found.status}`})` : `New owner: ${name}`);
@@ -96,7 +100,7 @@ async function main() {
 
 main()
   .catch((e) => {
-    console.error(`Not changed: ${e.message}`);
+    console.error(`Not changed: ${pgUrl ? maskSecrets(e.message, pgUrl) : e.message}`);
     process.exitCode = 1;
   })
   .finally(() => db?.close().catch(() => {}));
