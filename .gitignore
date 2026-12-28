@@ -8,3 +8,5 @@ dist/
 .DS_Store
 backups/
 !.dev.vars.example
+# Product CSVs made for the admin import (local working files)
+/products-import-*.csv

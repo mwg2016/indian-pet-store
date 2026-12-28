@@ -2,7 +2,7 @@ import { all, audit, type Ctx, first, pick, requirePerm } from "../lib/context";
 import { parseCsv, toCsv } from "../lib/csv";
 import { invalid } from "../lib/errors";
 import { maskPhone, normalizePhone } from "../lib/phone";
-import { createProduct, manageVariant, MEDICINE_CLASSES, PET_TYPES, slugify, updateProduct } from "./catalog";
+import { createProduct, manageCategory, manageVariant, MEDICINE_CLASSES, PET_TYPES, slugify, updateProduct } from "./catalog";
 import { expandPhotoLinks } from "../../shared/photos";
 import { createCustomer, manageTags } from "./customers";
 import { findVariant, holdsSku, jpath, variantJoin } from "../lib/variants";
@@ -62,13 +62,22 @@ export async function exportCsv(ctx: Ctx, kind: string, params: Record<string, s
   }
 }
 
+/** "leashes-collars-and-harnesses" → "Leashes collars and harnesses": the name of a category the import creates. */
+function categoryNameFromSlug(slug: string): string {
+  const words = slug.split("-").filter(Boolean).join(" ");
+  return (words.charAt(0).toUpperCase() + words.slice(1)).slice(0, 80);
+}
+
 // ── Product import (one row per variant; upsert by slug + SKU) ──
+// A category_slug that no category has yet is created (top level, named from the slug) when the import is applied;
+// the preview says so on each of its rows. Staff can rename it or move it under a parent in Categories afterwards.
 export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "apply") {
   requirePerm(ctx, "catalog:write");
   const rows = parseCsv(csv);
   if (!rows.length) throw invalid("The file has no rows");
   if (rows.length > MAX_ROWS) throw invalid(`Import at most ${MAX_ROWS} rows at a time`);
   const categories = await all<{ id: number; slug: string }>(ctx.db, "SELECT id, slug FROM categories");
+  const createdCategories: string[] = [];
   const results: { row: number; sku: string; action: string; error?: string; warning?: string }[] = [];
   const byProduct = new Map<string, { row: number; r: Record<string, string> }[]>();
   rows.forEach((r, i) => {
@@ -84,8 +93,13 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
     if (!head.product_name) { list.forEach((x) => err(x.row, x.r.sku, "product_name is required")); continue; }
     if (!PET_TYPES.includes(pet)) { list.forEach((x) => err(x.row, x.r.sku, `pet_type must be one of ${PET_TYPES.join(", ")}`)); continue; }
     if (!MEDICINE_CLASSES.includes(med)) { list.forEach((x) => err(x.row, x.r.sku, `medicine_class must be one of ${MEDICINE_CLASSES.join(", ")}`)); continue; }
-    const category = head.category_slug ? categories.find((c) => c.slug === head.category_slug) : null;
-    if (head.category_slug && !category) { list.forEach((x) => err(x.row, x.r.sku, `Unknown category ${head.category_slug}`)); continue; }
+    const catSlug = (head.category_slug ?? "").toLowerCase();
+    if (catSlug && (!/^[a-z0-9-]+$/.test(catSlug) || categoryNameFromSlug(catSlug).length < 2)) {
+      list.forEach((x) => err(x.row, x.r.sku, `category_slug may only hold letters, digits and -: ${head.category_slug}`));
+      continue;
+    }
+    let category = catSlug ? categories.find((c) => c.slug === catSlug) : null;
+    const newCategory = !!catSlug && !category;
     const existing = await first<{ id: number }>(ctx.db, "SELECT id FROM products WHERE slug = ?", slug);
     const variants = [];
     let bad = false;
@@ -96,6 +110,17 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
       variants.push({ row, sku: r.sku, title: r.variant_title || "Standard", barcode: r.barcode || null, weight_grams: r.weight_grams ? Number(r.weight_grams) : null, mrp_paise: mrp, price_paise: price, stock_on_hand: r.stock_on_hand ? Math.max(0, Number(r.stock_on_hand)) : 0, low_stock_threshold: r.low_stock_threshold ? Number(r.low_stock_threshold) : 5 });
     }
     if (bad) continue;
+    const categoryNote = newCategory ? `New category "${categoryNameFromSlug(catSlug)}" (${catSlug}) ${mode === "preview" ? "will be created" : "created"}` : undefined;
+    if (newCategory && mode === "apply") {
+      try {
+        category = (await manageCategory(ctx, { action: "create", name: categoryNameFromSlug(catSlug), slug: catSlug })) as unknown as { id: number; slug: string };
+        categories.push(category);
+        createdCategories.push(catSlug);
+      } catch (e) {
+        variants.forEach((v) => err(v.row, v.sku, `Category ${catSlug} could not be created: ${(e as Error).message}`));
+        continue;
+      }
+    }
     const productData = {
       name: head.product_name, brand: head.brand || null, category_id: category?.id ?? null, pet_type: pet, medicine_class: med,
       hsn_code: head.hsn_code || null, tax_rate_bp: head.tax_rate_bp ? Number(head.tax_rate_bp) : 1800, description: head.description || null,
@@ -104,14 +129,15 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
     if (mode === "preview") {
       for (const v of variants) {
         const ev = await first(ctx.db, `SELECT 1 FROM products p WHERE ${holdsSku(ctx.db, "p")}`, v.sku);
-        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: ev && v.stock_on_hand ? "Stock for existing SKUs is not changed by import (use stock adjustment)" : undefined });
+        const stockNote = ev && v.stock_on_hand ? "Stock for existing SKUs is not changed by import (use stock adjustment)" : undefined;
+        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: [categoryNote, stockNote].filter(Boolean).join(". ") || undefined });
       }
       continue;
     }
     try {
       if (!existing) {
         await createProduct(ctx, { ...productData, slug, variants: variants.map(({ row: _r, ...v }) => v) } as any);
-        variants.forEach((v) => results.push({ row: v.row, sku: v.sku, action: "created" }));
+        variants.forEach((v) => results.push({ row: v.row, sku: v.sku, action: "created", warning: categoryNote }));
       } else {
         await updateProduct(ctx, existing.id, productData as any);
         for (const v of variants) {
@@ -119,14 +145,14 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
           const { row: _r, stock_on_hand, ...data } = v;
           if (ev) await manageVariant(ctx, { action: "update", variant_id: ev.id, data });
           else await manageVariant(ctx, { action: "create", product_id: existing.id, data: { ...data, stock_on_hand } });
-          results.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added" });
+          results.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added", warning: categoryNote });
         }
       }
     } catch (e) {
       variants.forEach((v) => err(v.row, v.sku, (e as Error).message));
     }
   }
-  if (mode === "apply") await audit(ctx, { action: "product.import", resourceType: "product", after: { rows: rows.length, errors: results.filter((r) => r.action === "error").length } });
+  if (mode === "apply") await audit(ctx, { action: "product.import", resourceType: "product", after: { rows: rows.length, errors: results.filter((r) => r.action === "error").length, categories_created: createdCategories } });
   return { mode, rows: rows.length, results: results.sort((a, b) => a.row - b.row), errors: results.filter((r) => r.action === "error").length };
 }
 

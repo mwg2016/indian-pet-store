@@ -8,7 +8,7 @@ import { AppError } from "../../src/worker/lib/errors";
 import { jpath } from "../../src/worker/lib/variants";
 import { runOp } from "../../src/worker/ops/index";
 import { executeMerge, eraseCustomer, getCustomer } from "../../src/worker/services/customers";
-import { exportCsv } from "../../src/worker/services/importexport";
+import { exportCsv, importProducts } from "../../src/worker/services/importexport";
 import { housekeeping } from "../../src/worker/services/housekeeping";
 import { queueDueReminders } from "../../src/worker/services/reminders";
 import { addProductImage, publicFacets, publicGetProduct, publicListProducts } from "../../src/worker/services/catalog";
@@ -179,6 +179,27 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBe("Testco Foods Pvt Ltd, Pune");
       await op("update_product", { product_id: productId, patch: { manufacturer: null } });
       expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBeNull();
+    });
+
+    it("product import creates a category it does not know yet, once, and says so in the preview", async () => {
+      const head = "product_slug,product_name,category_slug,sku,variant_title,mrp_paise,price_paise";
+      const csv = [head, "imp-cat-a,Import Cat A,import-new-shelf,IMPCAT-A,1 kg,50000,45000", "imp-cat-b,Import Cat B,import-new-shelf,IMPCAT-B,2 kg,90000,80000", "imp-cat-c,Import Cat C,Bad Slug!,IMPCAT-C,1 kg,100,100"].join("\n");
+      const pre = await importProducts(ctx, csv, "preview");
+      expect(pre.results.filter((r) => r.action === "create").map((r) => r.warning)).toEqual(Array(2).fill('New category "Import new shelf" (import-new-shelf) will be created'));
+      expect(pre.results.find((r) => r.sku === "IMPCAT-C")?.error).toMatch(/category_slug may only hold/);
+      expect(await q("SELECT id FROM categories WHERE slug = 'import-new-shelf'")).toHaveLength(0);
+
+      const done = await importProducts(ctx, csv, "apply");
+      expect(done.errors).toBe(1);
+      expect(done.results.filter((r) => r.action === "created")).toHaveLength(2);
+      const cats = await q("SELECT id, name, parent_id FROM categories WHERE slug = 'import-new-shelf'");
+      expect(cats).toHaveLength(1);
+      expect(cats[0]).toMatchObject({ name: "Import new shelf", parent_id: null });
+      const placed = await q("SELECT slug, category_id, status FROM products WHERE slug IN ('imp-cat-a', 'imp-cat-b') ORDER BY slug");
+      expect(placed.map((p: any) => [p.slug, Number(p.category_id), p.status])).toEqual([["imp-cat-a", Number(cats[0].id), "draft"], ["imp-cat-b", Number(cats[0].id), "draft"]]);
+      // Importing again finds the category: nothing new is created.
+      const again = await importProducts(ctx, csv, "preview");
+      expect(again.results.filter((r) => r.warning?.startsWith("New category"))).toHaveLength(0);
     });
 
     let orderId = 0;

@@ -14,7 +14,7 @@ const COLUMNS: Record<Kind, { name: string; required?: boolean; note: string }[]
     { name: "product_slug", note: "URL name; rows with the same slug are variants of one product. Blank = made from the name." },
     { name: "product_name", required: true, note: "Product name" },
     { name: "brand", note: "" },
-    { name: "category_slug", note: "Must match an existing category slug" },
+    { name: "category_slug", note: "A category's slug. One that doesn't exist yet is created (top level; rename or move it in Categories)" },
     { name: "pet_type", note: "dog, cat, bird, fish, small_animal or all (default all)" },
     { name: "medicine_class", note: "ordinary, otc, prescription, restricted or unclassified (default ordinary)" },
     { name: "hsn_code", note: "GST HSN code" },
