@@ -55,21 +55,22 @@
       // No domain yet: the store runs at https://indian-pet-store.<your-subdomain>.workers.dev (docs/DEPLOYMENT.md).
       // With a domain: set this to false and add "routes": [{ "pattern": "shop.example.in", "custom_domain": true }].
       "workers_dev": true,
-      // Both databases are bound; vars.DB_ENGINE below picks the one the site uses (docs/DATABASE_SWITCH.md).
-      // Aiven PostgreSQL (schema shop) through Hyperdrive: `node scripts/hyperdrive-create.mjs` prints the id.
-      "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID" }],
+      // The live site runs on Cloudflare D1 (vars.DB_ENGINE below); local development uses PostgreSQL (.dev.vars).
+      // To move the live site to PostgreSQL: run `node scripts/hyperdrive-create.mjs`, put the printed id in the line
+      // below, uncomment it and set DB_ENGINE to "postgres" (docs/DATABASE_SWITCH.md).
+      // "hyperdrive": [{ "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID" }],
       // Cloudflare D1: `npx wrangler d1 create pet-care --location apac` prints the id. Tables: `npm run db:migrate:remote`.
-      "d1_databases": [{ "binding": "D1", "database_name": "pet-care", "database_id": "REPLACE_WITH_PROD_D1_ID", "migrations_dir": "migrations" }],
+      "d1_databases": [{ "binding": "D1", "database_name": "pet-care", "database_id": "e9f92505-60bf-40d7-ad4c-27e2e0e3e1cd", "migrations_dir": "migrations" }],
       // `npx wrangler kv namespace create OAUTH_KV` prints the id to put here.
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_WITH_PROD_KV_ID" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "660ebea8589748e9bb838b74de5494c2" }],
       "triggers": { "crons": ["*/10 * * * *"] },
       "vars": {
         "ENVIRONMENT": "production",
         // The database switch: "postgres" = Aiven through Hyperdrive, "d1" = Cloudflare D1. Change it, then
         // `npm run deploy:production`. The two databases do not share data.
-        "DB_ENGINE": "postgres",
+        "DB_ENGINE": "d1",
         // The exact address the store is opened at (the workers.dev link from the first deploy, or your domain).
-        "PUBLIC_BASE_URL": "https://REPLACE_WITH_WORKERS_DEV_OR_DOMAIN",
+        "PUBLIC_BASE_URL": "https://indian-pet-store.singhpharma38.workers.dev",
         "WHATSAPP_PROVIDER": "meta",
         "WA_API_VERSION": "v23.0"
       }
