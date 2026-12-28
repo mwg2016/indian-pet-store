@@ -85,17 +85,17 @@ function HeroPacks({ items }: { items: ProductSummary[] }) {
   );
 }
 
-function Hero({ config, popular, health }: { config: StoreConfig | null; popular: ProductSummary[]; health: Category | null }) {
+function Hero({ config, popular, health, medicines }: { config: StoreConfig | null; popular: ProductSummary[]; health: Category | null; medicines: boolean }) {
   const city = config?.store.city?.trim();
   return (
     <section className="gutter overflow-hidden bg-sage" aria-labelledby="home-title">
       <div className="shell flex flex-wrap items-stretch gap-x-12">
         <div className="relative z-[1] flex flex-[1_1_420px] flex-col items-start justify-center gap-5 py-[clamp(44px,7vw,104px)]">
           <h1 id="home-title" className="m-0 text-[clamp(36px,4.3vw,60px)] leading-[1.06] font-semibold tracking-[-0.03em] text-balance">
-            {health ? "Pet food and vet medicines from one local shop" : "Pet food and supplies from one local shop"}
+            {medicines ? "Pet food and vet medicines from one local shop" : "Pet food and supplies from one local shop"}
           </h1>
           <p className="m-0 max-w-[29em] text-[19px] leading-[1.5] text-ink-soft">
-            Delivered {city ? `across ${city}` : "locally"} by our own team, with an optional WhatsApp reminder before your pet’s food runs out.
+            Delivered {city ? `across ${city}` : "locally"} by our own team{config?.whatsapp ? ", with an optional WhatsApp reminder before your pet’s food runs out" : ""}.
           </p>
           <div className="flex flex-wrap gap-3 pt-1.5">
             <Link to="/shop" className="rounded-[6px] bg-green px-7 py-3.5 font-semibold text-white no-underline hover:bg-green-deep">
@@ -637,18 +637,19 @@ function Neighbourhood({ config }: { config: StoreConfig | null }) {
 
 /* ── Questions, answered ── */
 
-function Faq({ config, hasRx }: { config: StoreConfig | null; hasRx: boolean }) {
+/** The store's own answers, as the owner wrote them. */
+const FAQ: Array<[string, string]> = [
+  ["Are Animeal, Goodman Chemist and Goodman Vetcare the same business?", "Yes. Animeal.in is the online store of Goodman Chemist, a pet store in Parel, Mumbai since 1989. Both are run by Goodman Vetcare Pvt. Ltd., which also runs our stores in Mahim and Seawoods (Navi Mumbai)."],
+  ["Can I order on WhatsApp?", "Yes. Send a photo or a list of what you need to +91 90041 57093 on WhatsApp. We’ll reply with the price and delivery time, and you can pay online or choose cash on delivery."],
+  ["How fast do you deliver?", "Within 24 hours across Mumbai, Thane and Navi Mumbai, and in 3–4 working days to the rest of India."],
+  ["Where are your stores?", "Parel (Dr SS Rao Marg, behind K.E.M. Hospital, Mumbai 400012, open 24 hours), Mahim (Shop No. 5, Matoshree Tower, P.T. Road, Mahim West, Mumbai 400016, near Shivaji Park, open 10 AM to 10 PM) and Seawoods (Shop No. 7, Plot No. 1, Ramtirth Apartment, Sector 44A, Seawoods West, Navi Mumbai 400706, open 10 AM to 10 PM)."],
+  ["Can I pay cash on delivery?", "Yes. We accept cash on delivery, credit and debit cards and online payments."],
+  ["Do you sell pets?", "No. We don’t sell pets, and we encourage adoption."],
+];
+
+function Faq({ config }: { config: StoreConfig | null }) {
   const wa = whatsappLink(config?.store.whatsapp_number, "Hi! I have a question.");
-  const pickup = !!config?.checkout.pickup_enabled;
-  const cod = !!config?.checkout.cod_enabled && config?.delivery?.cod !== "none";
-  const online = !!config?.checkout.razorpay_enabled;
-  const qa: Array<[string, string]> = [
-    ["How soon will my order arrive?", `It depends on your area. Enter your PIN code under “Deliver to” at the top, or at checkout, to see the delivery time for it.${pickup ? " You can also collect your order from the shop." : ""}`],
-    ["Do I need an account?", "No. You check out with your mobile number, and email is optional. Your order link shows its status, and you can see older orders by verifying your number on WhatsApp."],
-    ["How do WhatsApp reminders work?", "At checkout, tick “Refill reminders”. We send one message a couple of days before a pack is likely to run out. Nothing is ordered or charged automatically, and you can reply STOP at any time."],
-  ];
-  if (hasRx) qa.push(["How do I order a prescription medicine?", "Add a photo or PDF of your vet’s prescription on the medicine’s page, or on your order page after you order. An authorised person checks it before the order ships. If it can’t be approved, we cancel the medicine and refund any payment for it."]);
-  qa.push(["Can I pay cash on delivery?", cod ? `Yes, in areas where cash on delivery is available. Checkout tells you for your PIN code.${online ? " You can also pay online with UPI, cards or net banking." : ""}` : online ? "Not at the moment. You can pay online with UPI, cards or net banking." : "Please message us to arrange payment."]);
+  const qa = FAQ;
   return (
     <section className="gutter border-b border-rule-deep bg-tile py-[72px]" aria-labelledby="home-faq">
       <div className="shell flex flex-wrap gap-x-[72px] gap-y-7">
@@ -683,8 +684,10 @@ export default function Home() {
   const items = popular.data?.items ?? [];
   const healthCat = categories.find((c) => !c.parent_id && isHealth(c)) ?? null;
   const healthList = useFetch(healthCat ? `home:health:${healthCat.slug}` : null, () => storeApi.get<Page<ProductSummary>>("/products", { category: healthCat!.slug, sort: "popular", limit: 12 }));
-  // "Vet medicines" only when that category has products on sale.
+  // The health section only when that category has products on sale.
   const health = healthCat && (healthList.data?.items.length ?? 0) > 0 ? healthCat : null;
+  // "Vet medicines" in the headline only when medicines are really on sale: a "Veterinary diets" category is food.
+  const medicines = !!health && (healthList.data?.items ?? []).some((p) => p.medicine_class && p.medicine_class !== "ordinary");
   const reminderTarget = items.find(isFood) ? `/p/${items.find(isFood)!.slug}` : "/shop";
   useDocumentMeta(s ? `${s.name} — ${s.tagline}` : null, s ? `${s.tagline}. Order pet food and supplies online with local delivery.` : null);
 
@@ -697,7 +700,7 @@ export default function Home() {
           </Alert>
         </div>
       ) : null}
-      <Hero config={config} popular={items} health={health} />
+      <Hero config={config} popular={items} health={health} medicines={medicines} />
       <Promises config={config} />
       <Categories categories={categories} popular={items} />
       <FoodFinder />
@@ -707,7 +710,7 @@ export default function Home() {
       <ReminderExplainer target={reminderTarget} spaced={!!config?.offer && !health} />
       <Brands popular={items} />
       <Neighbourhood config={config} />
-      <Faq config={config} hasRx={[...items, ...(healthList.data?.items ?? [])].some((p) => p.medicine_class === "prescription")} />
+      <Faq config={config} />
     </div>
   );
 }

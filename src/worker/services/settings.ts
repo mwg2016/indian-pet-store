@@ -155,7 +155,19 @@ function hasLimits(json: string | null): boolean {
 }
 
 /** Public subset for the storefront. */
-export async function publicConfig(db: Db, env: { RAZORPAY_KEY_ID?: string; TURNSTILE_SITE_KEY?: string }) {
+/**
+ * Whether WhatsApp messages (order updates, reminders, sign-in codes) really go out: the Meta Cloud API with its
+ * credentials set, or the mock provider outside production. The storefront promises WhatsApp only then.
+ */
+export function whatsappLive(env: { ENVIRONMENT?: string; WHATSAPP_PROVIDER?: string; WA_PHONE_NUMBER_ID?: string; WA_ACCESS_TOKEN?: string }) {
+  if (env.WHATSAPP_PROVIDER === "meta") return !!(env.WA_PHONE_NUMBER_ID && env.WA_ACCESS_TOKEN);
+  return env.WHATSAPP_PROVIDER === "mock" && env.ENVIRONMENT !== "production";
+}
+
+export async function publicConfig(
+  db: Db,
+  env: { RAZORPAY_KEY_ID?: string; TURNSTILE_SITE_KEY?: string; ENVIRONMENT?: string; WHATSAPP_PROVIDER?: string; WA_PHONE_NUMBER_ID?: string; WA_ACCESS_TOKEN?: string },
+) {
   const s = await getSettings(db);
   const now = nowIso();
   const { featured_coupon, ...store } = s.store;
@@ -195,6 +207,7 @@ export async function publicConfig(db: Db, env: { RAZORPAY_KEY_ID?: string; TURN
       free_everywhere_same: known.length === zones.length && known.length > 0 && known.every((t) => t === known[0]),
       cod: codZones === 0 ? "none" : codZones === zones.length ? "all" : "some",
     },
+    whatsapp: whatsappLive(env),
     offer: offer
       ? {
           code: offer.code,

@@ -30,6 +30,8 @@ export interface StoreConfig {
   policy_version: string;
   /** What the delivery zones offer, summed up (for the top bar). */
   delivery?: { zones: number; free_from_paise: number | null; free_everywhere_same: boolean; cod: "all" | "some" | "none" };
+  /** Whether WhatsApp messages (order updates, reminders, sign-in codes) really go out. */
+  whatsapp?: boolean;
   /** The coupon the owner chose to show on the home page, while it is active. */
   /** The coupon featured on the home page; `food_and_supplies`: it works on everything except medicines. */
   offer?: { code: string; name: string; type: "percent" | "fixed"; value: number; max_discount_paise: number | null; min_order_paise: number; food_and_supplies?: boolean } | null;

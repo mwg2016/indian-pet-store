@@ -9,7 +9,7 @@ import { allocate, discountAmount } from "../../src/worker/services/discounts";
 import { classifyKeyword } from "../../src/worker/services/messaging";
 import { allowedTransitions, canTransition, TRANSITIONS } from "../../src/worker/services/orders";
 import { inclusiveTax } from "../../src/worker/services/pricing";
-import { isSensitivePatch } from "../../src/worker/services/settings";
+import { isSensitivePatch, whatsappLive } from "../../src/worker/services/settings";
 import { z } from "zod";
 
 describe("phone normalization (SRS: E.164 dedupe)", () => {
@@ -216,5 +216,15 @@ describe("update patches never reset omitted fields", () => {
   it("discount patch does not reset min order / eligibility", async () => {
     const { DiscountPatch } = await import("../../src/worker/services/discounts");
     expect(DiscountPatch.parse({ value: 500 })).toEqual({ value: 500 });
+  });
+});
+
+describe("storefront promises WhatsApp only when messages really go out", () => {
+  it("needs the Meta credentials, or the mock outside production", () => {
+    expect(whatsappLive({ ENVIRONMENT: "production", WHATSAPP_PROVIDER: "meta" })).toBe(false);
+    expect(whatsappLive({ ENVIRONMENT: "production", WHATSAPP_PROVIDER: "meta", WA_PHONE_NUMBER_ID: "1" })).toBe(false);
+    expect(whatsappLive({ ENVIRONMENT: "production", WHATSAPP_PROVIDER: "meta", WA_PHONE_NUMBER_ID: "1", WA_ACCESS_TOKEN: "t" })).toBe(true);
+    expect(whatsappLive({ ENVIRONMENT: "development", WHATSAPP_PROVIDER: "mock" })).toBe(true);
+    expect(whatsappLive({ ENVIRONMENT: "production", WHATSAPP_PROVIDER: "mock" })).toBe(false);
   });
 });

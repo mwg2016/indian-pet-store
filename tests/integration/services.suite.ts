@@ -13,6 +13,7 @@ import { housekeeping } from "../../src/worker/services/housekeeping";
 import { queueDueReminders } from "../../src/worker/services/reminders";
 import { addProductImage, publicFacets, publicGetProduct, publicListProducts } from "../../src/worker/services/catalog";
 import { checkout } from "../../src/worker/services/orders";
+import { publicConfig } from "../../src/worker/services/settings";
 import { readPrescription, storePrescription } from "../../src/worker/services/prescriptions";
 
 /** Integration suites run with `npm run test:db` (both), `test:d1` or `test:pg`, or DB_INTEGRATION=1. */
@@ -231,6 +232,12 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       const exported = await exportCsv(ctx, "products", {});
       expect(exported.split("\r\n")[0].endsWith(",image_urls")).toBe(true);
       expect(exported).toContain(`${a1}|${a2}`);
+    });
+
+    it("tells the storefront whether WhatsApp messages really go out", async () => {
+      // The test env uses the mock provider in development; production needs the Meta credentials.
+      expect((await publicConfig(ctx.db, ctx.env)).whatsapp).toBe(true);
+      expect((await publicConfig(ctx.db, { ...ctx.env, ENVIRONMENT: "production", WHATSAPP_PROVIDER: "meta" })).whatsapp).toBe(false);
     });
 
     it("publishes and unpublishes many products at once, by the single-product rules", async () => {
