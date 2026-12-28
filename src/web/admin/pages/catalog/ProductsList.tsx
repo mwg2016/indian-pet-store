@@ -135,6 +135,22 @@ export default function ProductsList() {
     setRev((n) => n + 1);
   };
 
+  // Publish / unpublish the selection in one go (same rules as the product page's Publish button).
+  const selectedRows = rows.filter((r) => selected.has(r.id));
+  const canPublish = selectedRows.some((r) => r.status !== "published" && r.status !== "archived");
+  const canUnpublish = selectedRows.some((r) => r.status === "published");
+  const [statusResult, setStatusResult] = useState<{ action: "publish" | "unpublish"; changed: number; unchanged: number; failed: { id: number; name: string; reason: string }[] } | null>(null);
+  const bulkStatus = async (action: "publish" | "unpublish") => {
+    const r = await run(() => adminApi.op<NonNullable<typeof statusResult>>("bulk_publish_products", { product_ids: [...selected], action }));
+    if (!r) return;
+    const n = (k: number) => `${k} product${k === 1 ? "" : "s"}`;
+    if (r.failed.length) setStatusResult(r);
+    else if (r.changed) toast.success(`${action === "publish" ? "Published" : "Moved to draft"}: ${n(r.changed)}`);
+    else toast.success(action === "publish" ? "Already live" : "Already drafts");
+    setSelected(new Set());
+    reloadAll();
+  };
+
   const duplicate = async (p: Row) => {
     const r = await run(() => adminApi.op<any>("duplicate_product", { product_id: p.id }), "Draft copy created");
     if (r?.id) navigate(`/admin/products/${r.id}`);
@@ -256,6 +272,12 @@ export default function ProductsList() {
             <strong className="font-semibold">{selectedOne ? brandedName(selectedOne.name, selectedOne.brand) : `${selected.size} selected`}</strong>
             <div className="flex flex-wrap gap-2.5">
               <button type="button" className="btn-secondary" onClick={() => setSelected(new Set())}>Clear</button>
+              {canPublish && (
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => bulkStatus("publish")}>{selectedOne ? "Publish" : "Publish selected"}</button>
+              )}
+              {canUnpublish && (
+                <button type="button" className="btn-secondary" disabled={busy} onClick={() => bulkStatus("unpublish")}>{selectedOne ? "Unpublish" : "Unpublish selected"}</button>
+              )}
               {selectedOne && (
                 <button type="button" className="btn-secondary" disabled={busy} onClick={() => duplicate(selectedOne)}>Duplicate</button>
               )}
@@ -346,6 +368,33 @@ export default function ProductsList() {
         <p>
           <strong>{archiveOne?.name}</strong> will be hidden from the store. Past orders keep their snapshot. You can unarchive it later.
         </p>
+      </Modal>
+
+      <Modal
+        open={!!statusResult}
+        onClose={() => setStatusResult(null)}
+        title={statusResult?.action === "unpublish" ? "Unpublish selected" : "Publish selected"}
+        footer={<button className="btn-primary" onClick={() => setStatusResult(null)}>Done</button>}
+      >
+        {statusResult && (
+          <div className="flex flex-col gap-3">
+            {statusResult.changed > 0 && (
+              <Notice tone="success">
+                {statusResult.action === "publish" ? "Published" : "Moved to draft"}: {statusResult.changed} product{statusResult.changed === 1 ? "" : "s"}.
+              </Notice>
+            )}
+            <p>
+              {statusResult.failed.length} product{statusResult.failed.length === 1 ? "" : "s"} could not be {statusResult.action === "publish" ? "published" : "unpublished"}:
+            </p>
+            <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pl-5">
+              {statusResult.failed.map((x) => (
+                <li key={x.id}>
+                  <Link to={`/admin/products/${x.id}`} className="font-semibold underline">{x.name}</Link> <span className={S}>{x.reason}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Modal>
 
       <Modal

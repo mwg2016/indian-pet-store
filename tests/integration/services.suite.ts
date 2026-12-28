@@ -181,42 +181,78 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect((await publicGetProduct(ctx.db, product.slug)).manufacturer).toBeNull();
     });
 
-    it("product import creates a category it does not know yet, once, and adds photo links without duplicates", async () => {
-      const head = "product_slug,product_name,category_slug,sku,variant_title,mrp_paise,price_paise,image_urls";
+    it("product import creates a missing category once, adds photo links without duplicates and publishes by status", async () => {
+      const head = "product_slug,product_name,category_slug,medicine_class,sku,variant_title,mrp_paise,price_paise,image_urls,status";
       const a1 = "https://cdn.example.com/imp/a1.jpg?width=800", a2 = "https://cdn.example.com/imp/a2.jpg";
       const csv = [head,
-        `imp-cat-a,Import Cat A,import-new-shelf,IMPCAT-A,1 kg,50000,45000,${a1}|${a2}|${a1}`,
-        "imp-cat-b,Import Cat B,import-new-shelf,IMPCAT-B,2 kg,90000,80000,",
-        "imp-cat-c,Import Cat C,Bad Slug!,IMPCAT-C,1 kg,100,100,",
-        "imp-cat-d,Import Cat D,,IMPCAT-D,1 kg,100,100,http://insecure.example.com/d.jpg"].join("\n");
+        `imp-cat-a,Import Cat A,import-new-shelf,,IMPCAT-A,1 kg,50000,45000,${a1}|${a2}|${a1},published`,
+        "imp-cat-b,Import Cat B,import-new-shelf,,IMPCAT-B,2 kg,90000,80000,,",
+        "imp-cat-c,Import Cat C,Bad Slug!,,IMPCAT-C,1 kg,100,100,,",
+        "imp-cat-d,Import Cat D,,,IMPCAT-D,1 kg,100,100,http://insecure.example.com/d.jpg,",
+        "imp-cat-e,Import Cat E,,,IMPCAT-E,1 kg,100,100,,live",
+        "imp-cat-f,Import Cat F,,unclassified,IMPCAT-F,1 kg,100,100,,published"].join("\n");
       const pre = await importProducts(ctx, csv, "preview");
       const newCat = 'New category "Import new shelf" (import-new-shelf) will be created';
-      expect(pre.results.filter((r) => r.action === "create").map((r) => r.warning)).toEqual([`${newCat}. 2 photos will be added`, newCat]);
+      const warn = (res: typeof pre, sku: string) => res.results.find((r) => r.sku === sku)?.warning;
+      expect(warn(pre, "IMPCAT-A")).toBe(`${newCat}. 2 photos will be added. Will be published`);
+      expect(warn(pre, "IMPCAT-B")).toBe(newCat);
+      expect(warn(pre, "IMPCAT-F")).toBe("Will be published");
       expect(pre.results.find((r) => r.sku === "IMPCAT-C")?.error).toMatch(/category_slug may only hold/);
       expect(pre.results.find((r) => r.sku === "IMPCAT-D")?.error).toMatch(/image_urls: not an https link/);
+      expect(pre.results.find((r) => r.sku === "IMPCAT-E")?.error).toBe("status must be published or draft, not live");
       expect(await q("SELECT id FROM categories WHERE slug = 'import-new-shelf'")).toHaveLength(0);
 
       const done = await importProducts(ctx, csv, "apply");
-      expect(done.errors).toBe(2);
-      expect(done.results.filter((r) => r.action === "created")).toHaveLength(2);
-      expect(done.results.find((r) => r.sku === "IMPCAT-A")?.warning).toBe('New category "Import new shelf" (import-new-shelf) created. 2 photos added');
+      expect(done.errors).toBe(3);
+      expect(done.results.filter((r) => r.action === "created")).toHaveLength(3);
+      expect(warn(done, "IMPCAT-A")).toBe('New category "Import new shelf" (import-new-shelf) created. 2 photos added. Published');
+      // An unclassified medicine is saved but stays a draft, with the reason on its row.
+      expect(warn(done, "IMPCAT-F")).toMatch(/^Not published: Unclassified or restricted medicine/);
       const cats = await q("SELECT id, name, parent_id FROM categories WHERE slug = 'import-new-shelf'");
       expect(cats).toHaveLength(1);
       expect(cats[0]).toMatchObject({ name: "Import new shelf", parent_id: null });
-      const placed = await q("SELECT slug, category_id, status FROM products WHERE slug IN ('imp-cat-a', 'imp-cat-b') ORDER BY slug");
-      expect(placed.map((p: any) => [p.slug, Number(p.category_id), p.status])).toEqual([["imp-cat-a", Number(cats[0].id), "draft"], ["imp-cat-b", Number(cats[0].id), "draft"]]);
+      const placed = await q("SELECT slug, category_id, status FROM products WHERE slug IN ('imp-cat-a', 'imp-cat-b', 'imp-cat-f') ORDER BY slug");
+      expect(placed.map((p: any) => [p.slug, p.category_id == null ? null : Number(p.category_id), p.status])).toEqual([
+        ["imp-cat-a", Number(cats[0].id), "published"], ["imp-cat-b", Number(cats[0].id), "draft"], ["imp-cat-f", null, "draft"]]);
+      expect((await publicListProducts(ctx.db, { q: "import cat", sort: "popular", limit: 10 } as any)).items.map((p: any) => p.slug)).toEqual(["imp-cat-a"]);
       const photosOf = async () => (await op("get_product", { slug: "imp-cat-a" })).images.map((im: any) => [im.url, im.alt]);
       expect(await photosOf()).toEqual([[a1, "Import Cat A"], [a2, "Import Cat A"]]);
 
-      // Importing again finds the category and the photos: nothing new is created or added.
+      // Importing again finds the category, the photos and the status: nothing new is created, added or changed.
       const again = await importProducts(ctx, csv, "preview");
-      expect(again.results.filter((r) => r.warning?.includes("New category") || r.warning?.includes("photo"))).toHaveLength(0);
+      expect(again.results.filter((r) => /New category|photo|Will be/.test(r.warning ?? "") && r.sku !== "IMPCAT-F")).toHaveLength(0);
       await importProducts(ctx, csv, "apply");
       expect(await photosOf()).toHaveLength(2);
+      // status draft unpublishes; blank keeps what the product has.
+      await importProducts(ctx, [head, "imp-cat-a,Import Cat A,import-new-shelf,,IMPCAT-A,1 kg,50000,45000,,draft"].join("\n"), "apply");
+      await importProducts(ctx, [head, "imp-cat-a,Import Cat A,import-new-shelf,,IMPCAT-A,1 kg,50000,45000,,"].join("\n"), "apply");
+      expect((await q("SELECT status FROM products WHERE slug = 'imp-cat-a'"))[0].status).toBe("draft");
       // The export carries the same column, so an exported file imports back as it is.
       const exported = await exportCsv(ctx, "products", {});
       expect(exported.split("\r\n")[0].endsWith(",image_urls")).toBe(true);
       expect(exported).toContain(`${a1}|${a2}`);
+    });
+
+    it("publishes and unpublishes many products at once, by the single-product rules", async () => {
+      await importProducts(ctx, "product_slug,product_name,sku,mrp_paise,price_paise\nimp-bulk-g,Import Bulk G,IMPBULK-G,100,100", "apply");
+      const idOf = async (slug: string) => Number((await q("SELECT id FROM products WHERE slug = ?", slug))[0].id);
+      const statusOf = async (slug: string) => (await q("SELECT status FROM products WHERE slug = ?", slug))[0].status;
+      const [a, f, g] = [await idOf("imp-cat-a"), await idOf("imp-cat-f"), await idOf("imp-bulk-g")];
+      await op("archive_product", { product_id: g, action: "archive" });
+      expect(await statusOf("imp-cat-a")).toBe("draft");
+
+      const res = await op("bulk_publish_products", { product_ids: [a, f, g, 987654321, a] });
+      expect(res).toMatchObject({ action: "publish", changed: 1, unchanged: 0 });
+      expect(Object.fromEntries(res.failed.map((x: any) => [x.id, x.reason.split(":")[0]]))).toEqual({
+        [f]: "Unclassified or restricted medicine cannot be published. A compliance professional must classify this SKU first.",
+        [g]: "Archived",
+        987654321: "Product not found",
+      });
+      expect([await statusOf("imp-cat-a"), await statusOf("imp-cat-f"), await statusOf("imp-bulk-g")]).toEqual(["published", "draft", "archived"]);
+      expect(await op("bulk_publish_products", { product_ids: [a] })).toMatchObject({ changed: 0, unchanged: 1, failed: [] });
+
+      expect(await op("bulk_publish_products", { product_ids: [a, f], action: "unpublish" })).toMatchObject({ changed: 1, unchanged: 1, failed: [] });
+      expect(await statusOf("imp-cat-a")).toBe("draft");
     });
 
     let orderId = 0;

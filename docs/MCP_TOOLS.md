@@ -2,7 +2,7 @@
 
 > Generated from `src/worker/ops/index.ts` by `npm run docs:mcp`. Do not edit by hand.
 
-The MCP server at `/mcp` exposes **72 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
+The MCP server at `/mcp` exposes **73 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
 
 Tools marked **approval** never act on their own: they return a preview and an approval request that a person must approve in the admin panel (Approvals). This applies to refunds, campaign sends, customer merges, bulk archive and sensitive settings.
 
@@ -30,10 +30,10 @@ Which roles can use which tools (role ∩ all scopes granted):
 
 | Role | Tools available |
 |---|---|
-| owner | 72 of 72 |
-| admin | 72 of 72 |
-| operations | 56 of 72 |
-| marketing | 36 of 72 |
+| owner | 73 of 73 |
+| admin | 73 of 73 |
+| operations | 57 of 73 |
+| marketing | 36 of 73 |
 
 ## Catalog
 
@@ -133,6 +133,17 @@ Archive many products. Without approval_token returns a preview + approval token
 |---|---|---|---|
 | `product_ids` | integer[] | yes |  |
 | `approval_token` | string |  |  |
+
+### `bulk_publish_products` — Bulk publish / unpublish products
+
+Publish (show on the store) or unpublish (back to draft) up to 200 products at once, each by the same rules as publishing one. Products already in that state are left alone, archived ones are skipped, and any that may not be published (such as an unclassified medicine) come back in `failed` with the reason.
+
+*write* · needs `catalog:write` (scope: `catalog.write`)
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `product_ids` | integer[] | yes |  |
+| `action` | `publish` \| `unpublish` |  |  |
 
 ### `list_categories` — List categories
 

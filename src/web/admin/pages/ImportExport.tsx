@@ -30,6 +30,7 @@ const COLUMNS: Record<Kind, { name: string; required?: boolean; note: string }[]
     { name: "stock_on_hand", note: "Opening stock for NEW SKUs only" },
     { name: "low_stock_threshold", note: "Default 5" },
     { name: "image_urls", note: `Photo links (https), separated by |, at most 20. Added after the product's photos; a link it already has is skipped` },
+    { name: "status", note: "published (shows on the website) or draft. Blank: new products are drafts, existing ones keep theirs" },
   ],
   customers: [
     { name: "name", required: true, note: "" },
@@ -43,7 +44,7 @@ const COLUMNS: Record<Kind, { name: string; required?: boolean; note: string }[]
 };
 
 const SAMPLE_ROWS: Record<Kind, string[]> = {
-  products: ["adult-chicken-dog-food,Adult Chicken Dog Food,Pedigree,dog-food,dog,ordinary,2309,1800,Complete nutrition for adult dogs,dry food|adult,PED-AD-1200,1.2 kg,,1200,39000,35500,20,5,https://cdn.example.com/adult-chicken-front.jpg|https://cdn.example.com/adult-chicken-back.jpg"],
+  products: ["adult-chicken-dog-food,Adult Chicken Dog Food,Pedigree,dog-food,dog,ordinary,2309,1800,Complete nutrition for adult dogs,dry food|adult,PED-AD-1200,1.2 kg,,1200,39000,35500,20,5,https://cdn.example.com/adult-chicken-front.jpg|https://cdn.example.com/adult-chicken-back.jpg,published"],
   customers: ["Priya Sharma,9876543210,priya@example.com,New Delhi,110017,dog-owner|vip,Prefers evening delivery"],
 };
 

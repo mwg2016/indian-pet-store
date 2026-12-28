@@ -110,6 +110,12 @@ export const OPS = {
       return result;
     },
   }),
+  bulk_publish_products: op({
+    title: "Bulk publish / unpublish products", domain: "catalog", write: true,
+    description: "Publish (show on the store) or unpublish (back to draft) up to 200 products at once, each by the same rules as publishing one. Products already in that state are left alone, archived ones are skipped, and any that may not be published (such as an unclassified medicine) come back in `failed` with the reason.",
+    input: z.object({ product_ids: z.array(z.number().int()).min(1).max(200), action: z.enum(["publish", "unpublish"]).default("publish") }),
+    run: (ctx, i) => catalog.bulkSetProductStatus(ctx, i.product_ids, i.action),
+  }),
   list_categories: op({
     title: "List categories", domain: "catalog", write: false,
     description: "All categories with product counts.",

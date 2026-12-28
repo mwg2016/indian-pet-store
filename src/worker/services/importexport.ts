@@ -2,7 +2,7 @@ import { all, audit, type Ctx, first, pick, requirePerm } from "../lib/context";
 import { parseCsv, toCsv } from "../lib/csv";
 import { invalid } from "../lib/errors";
 import { maskPhone, normalizePhone } from "../lib/phone";
-import { addProductImageLinks, createProduct, IMAGE_LINKS_MAX, manageCategory, manageVariant, MEDICINE_CLASSES, PET_TYPES, slugify, updateProduct } from "./catalog";
+import { addProductImageLinks, createProduct, IMAGE_LINKS_MAX, manageCategory, manageVariant, MEDICINE_CLASSES, PET_TYPES, setProductStatus, slugify, updateProduct } from "./catalog";
 import { expandPhotoLinks, photoUrl } from "../../shared/photos";
 import { createCustomer, manageTags } from "./customers";
 import { findVariant, holdsSku, jpath, parseImages, variantJoin } from "../lib/variants";
@@ -87,6 +87,8 @@ function categoryNameFromSlug(slug: string): string {
 // the preview says so on each of its rows. Staff can rename it or move it under a parent in Categories afterwards.
 // image_urls (the product's first row): https photo links separated by |, added after the product's photos; a link it
 // already shows is skipped. Nothing is uploaded: the photos stay where the links point.
+// status: published or draft. Blank: a new product is a draft and an existing one keeps its status. Publishing follows
+// the same rules as the Publish button (an unclassified medicine stays a draft, and the row says why).
 export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "apply") {
   requirePerm(ctx, "catalog:write");
   const rows = parseCsv(csv);
@@ -118,9 +120,13 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
     const badLink = imageLinks.find((u) => !isPhotoLink(u));
     if (badLink) { list.forEach((x) => err(x.row, x.r.sku, `image_urls: not an https link: ${badLink.slice(0, 120)}`)); continue; }
     if (imageLinks.length > IMAGE_LINKS_MAX) { list.forEach((x) => err(x.row, x.r.sku, `image_urls: at most ${IMAGE_LINKS_MAX} links per product`)); continue; }
+    const wantStatus = (head.status ?? "").toLowerCase();
+    if (wantStatus && wantStatus !== "published" && wantStatus !== "draft") { list.forEach((x) => err(x.row, x.r.sku, `status must be published or draft, not ${head.status}`)); continue; }
     let category = catSlug ? categories.find((c) => c.slug === catSlug) : null;
     const newCategory = !!catSlug && !category;
-    const existing = await first<{ id: number }>(ctx.db, "SELECT id FROM products WHERE slug = ?", slug);
+    const existing = await first<{ id: number; status: string }>(ctx.db, "SELECT id, status FROM products WHERE slug = ?", slug);
+    const currentStatus = existing?.status ?? "draft";
+    const statusChange = wantStatus === "published" && currentStatus !== "published" ? "publish" : wantStatus === "draft" && currentStatus === "published" ? "unpublish" : null;
     const variants = [];
     let bad = false;
     for (const { row, r } of list) {
@@ -157,10 +163,22 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
       for (const [i, v] of variants.entries()) {
         const ev = await first(ctx.db, `SELECT 1 FROM products p WHERE ${holdsSku(ctx.db, "p")}`, v.sku);
         const stockNote = ev && v.stock_on_hand ? "Stock for existing SKUs is not changed by import (use stock adjustment)" : undefined;
-        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: note(categoryNote, i === 0 ? photos(newLinks, false) : undefined, stockNote) });
+        const statusNote = statusChange === "publish" ? "Will be published" : statusChange === "unpublish" ? "Will be unpublished (draft)" : undefined;
+        results.push({ row: v.row, sku: v.sku, action: existing ? (ev ? "update" : "add_variant") : "create", warning: note(categoryNote, i === 0 ? photos(newLinks, false) : undefined, i === 0 ? statusNote : undefined, stockNote) });
       }
       continue;
     }
+    /** Publishes or unpublishes as the status column says. A product that may not be published (an unclassified
+     * medicine, say) stays a draft, and its first row says why. */
+    const applyStatus = async (productId: number): Promise<string | undefined> => {
+      if (!statusChange) return undefined;
+      try {
+        await setProductStatus(ctx, productId, statusChange);
+        return statusChange === "publish" ? "Published" : "Unpublished (draft)";
+      } catch (e) {
+        return `Not published: ${(e as Error).message}`;
+      }
+    };
     /** Adds the row's photo links; a failure here leaves the product saved and says so on its first row. */
     const addPhotos = async (productId: number): Promise<string | undefined> => {
       if (!imageLinks.length) return undefined;
@@ -174,17 +192,22 @@ export async function importProducts(ctx: Ctx, csv: string, mode: "preview" | "a
       if (!existing) {
         const made = await createProduct(ctx, { ...productData, slug, variants: variants.map(({ row: _r, ...v }) => v) } as any);
         const photoNote = await addPhotos(Number(made.id));
-        variants.forEach((v, i) => results.push({ row: v.row, sku: v.sku, action: "created", warning: note(categoryNote, i === 0 ? photoNote : undefined) }));
+        const statusNote = await applyStatus(Number(made.id));
+        variants.forEach((v, i) => results.push({ row: v.row, sku: v.sku, action: "created", warning: note(categoryNote, i === 0 ? photoNote : undefined, i === 0 ? statusNote : undefined) }));
       } else {
         await updateProduct(ctx, existing.id, productData as any);
         const photoNote = await addPhotos(existing.id);
-        for (const [i, v] of variants.entries()) {
+        const done: { row: number; sku: string; action: string }[] = [];
+        for (const v of variants) {
           const ev = await findVariant(ctx.db, { sku: v.sku });
           const { row: _r, stock_on_hand, ...data } = v;
           if (ev) await manageVariant(ctx, { action: "update", variant_id: ev.id, data });
           else await manageVariant(ctx, { action: "create", product_id: existing.id, data: { ...data, stock_on_hand } });
-          results.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added", warning: note(categoryNote, i === 0 ? photoNote : undefined) });
+          done.push({ row: v.row, sku: v.sku, action: ev ? "updated" : "variant_added" });
         }
+        // After the sizes, so a product whose only size was just added can be published.
+        const statusNote = await applyStatus(existing.id);
+        done.forEach((d, i) => results.push({ ...d, warning: note(categoryNote, i === 0 ? photoNote : undefined, i === 0 ? statusNote : undefined) }));
       }
     } catch (e) {
       variants.forEach((v) => err(v.row, v.sku, (e as Error).message));

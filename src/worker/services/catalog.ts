@@ -292,6 +292,37 @@ export async function setProductStatus(ctx: Ctx, id: number, action: "publish" |
   return { id, status };
 }
 
+/**
+ * Publishes (or unpublishes) many products at once, each by the same rules as the Publish button. Products already
+ * in that state are left alone; archived ones are skipped (unarchive them first, so a "select all" never brings back
+ * an archived product); a product that may not be published (an unclassified medicine, say) is listed with the reason.
+ */
+export async function bulkSetProductStatus(ctx: Ctx, ids: number[], action: "publish" | "unpublish") {
+  requirePerm(ctx, "catalog:write");
+  const unique = [...new Set(ids)];
+  const rows = await all<{ id: number; name: string; status: string }>(ctx.db, `SELECT id, name, status FROM products WHERE id IN (${unique.map(() => "?").join(",")})`, ...unique);
+  const target = action === "publish" ? "published" : "draft";
+  const done: number[] = [];
+  const unchanged: number[] = [];
+  const failed: { id: number; name: string; reason: string }[] = [];
+  for (const p of rows) {
+    const id = Number(p.id);
+    if (p.status === target) unchanged.push(id);
+    else if (p.status === "archived") failed.push({ id, name: p.name, reason: "Archived: unarchive it first" });
+    else {
+      try {
+        await setProductStatus(ctx, id, action);
+        done.push(id);
+      } catch (e) {
+        failed.push({ id, name: p.name, reason: (e as Error).message });
+      }
+    }
+  }
+  const found = new Set(rows.map((p) => Number(p.id)));
+  for (const id of unique) if (!found.has(id)) failed.push({ id, name: `#${id}`, reason: "Product not found" });
+  return { action, changed: done.length, unchanged: unchanged.length, failed };
+}
+
 export async function duplicateProduct(ctx: Ctx, id: number) {
   requirePerm(ctx, "catalog:write");
   const src = await getProduct(ctx, { id });
