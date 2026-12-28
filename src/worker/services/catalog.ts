@@ -1,15 +1,15 @@
 import { z } from "zod";
 import { patchOf } from "../lib/schema";
 import { all, assert, audit, auditStmt, batch, type Ctx, first, paging, pageResult, parseJson, pick, requirePerm, run, stmt } from "../lib/context";
-import { blocked, conflict, invalid, notFound } from "../lib/errors";
+import { AppError, blocked, conflict, invalid, notFound } from "../lib/errors";
 import { istDate, nowIso } from "../lib/time";
 import { deleteFileStmt } from "../lib/files";
-import { deleteGithubFile, putGithubFile } from "../lib/github";
+import { deleteGithubFile, githubConfig, putGithubFile } from "../lib/github";
 import { cleanDescription, DESCRIPTION_MAX } from "../../shared/richText";
 import { expandPhotoLinks, isPhotoKey, photoKey, photoRepoPath, photoUrl, shortenPhotoLinks } from "../../shared/photos";
 import { getSettings } from "./settings";
 import type { Db, DbStatement } from "../lib/db";
-import { findVariant, HOLDS_ITEM, holdsSku, jf, jsonEach, jsonLength, LAST_VARIANT_ID, NEXT_ID, parseImages, parseVariants, PRODUCT_OF, variantAppendStmt, variantEach, variantPatchStmt, vf } from "../lib/variants";
+import { findVariant, HOLDS_ITEM, holdsSku, ID_SPAN, itemPatchStmt, jf, jsonEach, jsonLength, LAST_VARIANT_ID, NEXT_ID, parseImages, parseVariants, PRODUCT_OF, variantAppendStmt, variantEach, variantPatchStmt, vf } from "../lib/variants";
 
 export const PET_TYPES = ["dog", "cat", "bird", "fish", "small_animal", "all"] as const;
 export const MEDICINE_CLASSES = ["ordinary", "otc", "prescription", "restricted", "unclassified"] as const;
@@ -567,6 +567,124 @@ export async function removeProductImage(ctx: Ctx, imageId: number) {
     );
   }
   return { removed: imageId };
+}
+
+/** Sets a photo's alt text: what screen readers say, and what shows if the picture can't load. Empty = the product name. */
+export async function setProductImageAlt(ctx: Ctx, imageId: number, alt: string) {
+  requirePerm(ctx, "catalog:write");
+  const img = await first<{ product_id: number; alt: string | null }>(
+    ctx.db,
+    `SELECT p.id AS product_id, ${jf(ctx.db, "alt", "e")} AS alt FROM products p, ${jsonEach(ctx.db, "p.images", "e")}
+     WHERE p.id = ${PRODUCT_OF} AND ${jf(ctx.db, "id", "e")} = CAST(? AS BIGINT)`,
+    imageId, imageId,
+  );
+  assert(img, notFound("Image"));
+  const text = alt.replace(/\s+/g, " ").trim().slice(0, 200);
+  if ((img.alt ?? "") === text) return { id: imageId, alt: text };
+  await batch(ctx.db, [
+    itemPatchStmt(ctx.db, "images", imageId, { alt: text }),
+    auditStmt(ctx, { action: "product.image_alt", resourceType: "product", resourceId: Number(img.product_id), before: { image_id: imageId, alt: img.alt }, after: { alt: text } }),
+  ]);
+  return { id: imageId, alt: text };
+}
+
+/** GitHub calls one delete may make (Free plan: 50 subrequests per request). Photos past this stay in the repo, unlinked. */
+const GITHUB_DELETE_BUDGET = 40;
+
+/**
+ * Deletes products for good: sizes, photos, stock batches and stock history, reminder rules, and the collection,
+ * related-product and attribute links. One read and one batch for all of them.
+ * A product that is in an order is kept, because orders and invoices point at it (archive it instead); it comes back
+ * in `kept` with the reason. Scheduled reminders for its sizes are cancelled.
+ * Photo files in the images repository (only the product's own folder) are deleted afterwards; a GitHub failure does
+ * not undo the delete, it is counted in `photos_left_on_github`.
+ */
+export async function deleteProducts(ctx: Ctx, ids: number[]) {
+  requirePerm(ctx, "catalog:delete");
+  const unique = [...new Set(ids)];
+  if (!unique.length) return { deleted: [] as number[], kept: [] as { id: number; name: string; reason: string }[], photos_left_on_github: 0 };
+  const marks = (n: number) => Array.from({ length: n }, () => "?").join(",");
+  const rows = await all<{ id: number; name: string; slug: string; status: string; images: unknown; variants: unknown; orders: number | string }>(
+    ctx.db,
+    `SELECT p.id, p.name, p.slug, p.status, p.images, p.variants,
+            (SELECT COUNT(*) FROM order_items oi WHERE oi.variant_id BETWEEN p.id * ${ID_SPAN} + 1 AND p.id * ${ID_SPAN} + ${ID_SPAN - 1}) AS orders
+     FROM products p WHERE p.id IN (${marks(unique.length)})`,
+    ...unique,
+  );
+  const kept: { id: number; name: string; reason: string }[] = [];
+  const gone: typeof rows = [];
+  for (const r of rows) {
+    const n = Number(r.orders);
+    if (n > 0) kept.push({ id: Number(r.id), name: r.name, reason: `In ${n} order${n === 1 ? "" : "s"}, so orders and invoices still need it: archive it instead` });
+    else gone.push(r);
+  }
+  const found = new Set(rows.map((r) => Number(r.id)));
+  for (const id of unique) if (!found.has(id)) kept.push({ id, name: `#${id}`, reason: "Product not found" });
+  if (!gone.length) return { deleted: [] as number[], kept, photos_left_on_github: 0 };
+
+  const goneIds = gone.map((r) => Number(r.id));
+  const m = marks(goneIds.length);
+  const now = nowIso();
+  const photos = gone.map((r) => ({ id: Number(r.id), images: parseImages(r.images) }));
+  await batch(ctx.db, [
+    stmt(ctx.db, `DELETE FROM product_related WHERE product_id IN (${m}) OR related_product_id IN (${m})`, ...goneIds, ...goneIds),
+    stmt(ctx.db, `DELETE FROM product_collection_items WHERE product_id IN (${m})`, ...goneIds),
+    stmt(ctx.db, `DELETE FROM product_attribute_values WHERE product_id IN (${m})`, ...goneIds),
+    stmt(ctx.db, `DELETE FROM reminder_rules WHERE product_id IN (${m})`, ...goneIds),
+    ...goneIds.flatMap((id) => {
+      const lo = id * ID_SPAN + 1, hi = id * ID_SPAN + ID_SPAN - 1;
+      return [
+        stmt(ctx.db, "DELETE FROM inventory_movements WHERE variant_id BETWEEN ? AND ?", lo, hi),
+        stmt(ctx.db, "DELETE FROM inventory_batches WHERE variant_id BETWEEN ? AND ?", lo, hi),
+        stmt(
+          ctx.db,
+          "UPDATE reminders SET status = 'cancelled', status_reason = 'product_deleted', updated_at = ? WHERE status IN ('scheduled','paused') AND variant_id BETWEEN ? AND ?",
+          now, lo, hi,
+        ),
+      ];
+    }),
+    ...photos.flatMap((p) => p.images.filter((i) => i.file_key).map((i) => deleteFileStmt(ctx.db, i.file_key!))),
+    stmt(ctx.db, `DELETE FROM products WHERE id IN (${m})`, ...goneIds),
+    ...gone.map((r) =>
+      auditStmt(ctx, {
+        action: "product.delete", resourceType: "product", resourceId: Number(r.id),
+        before: { name: r.name, slug: r.slug, status: r.status, skus: parseVariants(r.variants).map((v) => v.sku) },
+      }),
+    ),
+  ]);
+
+  // Photo files: only those in the product's own folder (products/<id>/…), never another product's.
+  const files = photos.flatMap((p) =>
+    p.images
+      .filter((i) => i.github_sha)
+      .map((i) => ({ id: p.id, sha: i.github_sha!, path: i.github_path ?? (isPhotoKey(i.url) && i.url.startsWith(`${p.id}/`) ? photoRepoPath(i.url) : null) }))
+      .filter((f): f is { id: number; sha: string; path: string } => !!f.path && f.path.startsWith(photoRepoPath(`${f.id}/`))),
+  );
+  let left = 0;
+  let stop = !githubConfig(ctx.env);
+  for (const [n, f] of files.entries()) {
+    if (stop || n >= GITHUB_DELETE_BUDGET) {
+      left++;
+      continue;
+    }
+    await deleteGithubFile(ctx.env, f.path, f.sha, `Remove photo of deleted product ${f.id}`).catch((e) => {
+      left++;
+      console.error("github photo delete failed", f.path, e instanceof Error ? e.message : e);
+      // No point trying the rest when the token or the hourly limit is the problem.
+      if (e instanceof AppError && (e.code === "NOT_CONFIGURED" || e.code === "RATE_LIMITED")) stop = true;
+    });
+  }
+  return { deleted: goneIds, kept, photos_left_on_github: left };
+}
+
+/** Deletes one product (see deleteProducts); one that is in an order is refused with the reason. */
+export async function deleteProduct(ctx: Ctx, id: number) {
+  const r = await deleteProducts(ctx, [id]);
+  if (!r.deleted.length) {
+    const why = r.kept[0]?.reason ?? "Product not found";
+    throw why === "Product not found" ? notFound("Product") : conflict(why);
+  }
+  return { deleted: id, photos_left_on_github: r.photos_left_on_github };
 }
 
 // ── Storefront (public, published only) ──

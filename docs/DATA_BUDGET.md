@@ -93,7 +93,7 @@ When an outbox job is sent, its payload (rendered text and signed link, about 66
 **Not deleted automatically:** orders, invoices, payments, refunds, consent events, audit logs, prescriptions, message history and campaign results. These are business or legal records. Their retention periods must come from the owner's advisor (docs/COMPLIANCE.md).
 
 ## Monitoring
-- **Dashboard → Database storage** shows the size from D1's own metadata (`meta.size_after`): amber at 60%, red at 80%.
+- The size from D1's own metadata (`meta.size_after`) is in the `get_storage_usage` op below (level `warning` at 60%, `critical` at 80%), and the daily housekeeping logs a warning from 60%. The admin dashboard no longer shows it.
 - MCP/admin op **`get_storage_usage`** returns size, approximate row counts (`MAX(id)`, so one read per table instead of `COUNT(*)`) and the retention table.
 - Above 60%, the daily housekeeping logs a warning. Set a Cloudflare notification on Workers errors or logs to get it by email.
 - Daily read and write usage: Cloudflare dashboard → D1 → database → Metrics.

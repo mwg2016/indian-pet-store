@@ -77,7 +77,7 @@ export default function RichTextEditor({ id, label, value, onChange, editable = 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
-        heading: { levels: [2, 3, 4] },
+        heading: { levels: [1, 2, 3, 4, 5, 6] },
         code: false,
         codeBlock: false,
         link: { openOnClick: false, autolink: true, defaultProtocol: "https", HTMLAttributes: { rel: "noopener noreferrer nofollow", target: null } },
@@ -116,7 +116,7 @@ export default function RichTextEditor({ id, label, value, onChange, editable = 
     selector: ({ editor: e }) =>
       e
         ? {
-            block: e.isActive("heading", { level: 2 }) ? "h2" : e.isActive("heading", { level: 3 }) ? "h3" : e.isActive("heading", { level: 4 }) ? "h4" : e.isActive("blockquote") ? "quote" : "p",
+            block: ([1, 2, 3, 4, 5, 6] as const).map((l) => (e.isActive("heading", { level: l }) ? `h${l}` : null)).find(Boolean) ?? (e.isActive("blockquote") ? "quote" : "p"),
             bold: e.isActive("bold"),
             italic: e.isActive("italic"),
             underline: e.isActive("underline"),
@@ -142,7 +142,7 @@ export default function RichTextEditor({ id, label, value, onChange, editable = 
     if (s.block === "quote" && v !== "quote") c = c.toggleBlockquote();
     if (v === "p") c = c.setParagraph();
     else if (v === "quote") c = c.setParagraph().toggleBlockquote();
-    else c = c.setHeading({ level: Number(v[1]) as 2 | 3 | 4 });
+    else c = c.setHeading({ level: Number(v[1]) as 1 | 2 | 3 | 4 | 5 | 6 });
     c.run();
   };
   const toggleSource = () => {
@@ -162,9 +162,12 @@ export default function RichTextEditor({ id, label, value, onChange, editable = 
       <div role="toolbar" aria-label={`${label} formatting`} className="flex flex-wrap items-center gap-0.5 rounded-t-[10px] border-b border-line bg-white px-2 py-1.5">
         <select aria-label="Text style" className="h-9 rounded-[7px] border-0 bg-transparent pr-7 pl-2 text-[15px] text-ink hover:bg-mist disabled:opacity-35" value={s.block} disabled={off} onChange={(e) => setBlock(e.target.value)}>
           <option value="p">Paragraph</option>
-          <option value="h2">Heading</option>
-          <option value="h3">Subheading</option>
-          <option value="h4">Small heading</option>
+          <option value="h1">Heading 1</option>
+          <option value="h2">Heading 2</option>
+          <option value="h3">Heading 3</option>
+          <option value="h4">Heading 4</option>
+          <option value="h5">Heading 5</option>
+          <option value="h6">Heading 6</option>
           <option value="quote">Quote</option>
         </select>
         <Divider />

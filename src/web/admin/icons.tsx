@@ -99,6 +99,7 @@ const PATHS = {
   ),
   bell: <path d="M5.5 8a4.5 4.5 0 0 1 9 0v3.5l1.5 2.5H4l1.5-2.5zM8.25 16.5a1.9 1.9 0 0 0 3.5 0" />,
   chevron: <path d="M8 5.5l4.5 4.5L8 14.5" />,
+  filter: <path d="M3.5 4.5h13l-5 6.25v4.75l-3 1.5v-6.25z" />,
   menu: <path d="M3.5 6h13M3.5 10h13M3.5 14h13" />,
   close: <path d="M5 5l10 10M15 5 5 15" />,
   external: <path d="M11.5 3.5h5v5M16.5 3.5l-7 7M14 11.5v4a1 1 0 0 1-1 1H4.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4" />,

@@ -34,7 +34,7 @@ seo.get("/sitemap.xml", async (c) => {
     `<url><loc>${base}/</loc></url>`,
     ...["shipping", "returns", "privacy", "terms", "contact"].map((p) => `<url><loc>${base}/policies/${p}</loc></url>`),
     ...categories.map((x) => `<url><loc>${base}/c/${esc(x.slug)}</loc><lastmod>${x.updated_at.slice(0, 10)}</lastmod></url>`),
-    ...products.map((x) => `<url><loc>${base}/p/${esc(x.slug)}</loc><lastmod>${x.updated_at.slice(0, 10)}</lastmod></url>`),
+    ...products.map((x) => `<url><loc>${base}/product/${esc(x.slug)}</loc><lastmod>${x.updated_at.slice(0, 10)}</lastmod></url>`),
   ];
   return c.body(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.join("")}</urlset>`, 200, {
     "Content-Type": "application/xml; charset=utf-8",
@@ -42,13 +42,19 @@ seo.get("/sitemap.xml", async (c) => {
   });
 });
 
-seo.get("/p/:slug", async (c) => {
+// Older product links (/p/<slug>) move to /product/<slug> for good, query string kept.
+seo.get("/p/:slug", (c) => {
+  const u = new URL(c.req.url);
+  return c.redirect(`/product/${encodeURIComponent(c.req.param("slug"))}${u.search}`, 301);
+});
+
+seo.get("/product/:slug", async (c) => {
   const shell = await c.env.ASSETS.fetch(new URL("/index.html", c.req.url));
   const product = await publicGetProduct(c.env.DB, c.req.param("slug"));
   if (!product) return new Response(shell.body, { status: 404, headers: shell.headers });
   const s = await getSettings(c.env.DB);
   const base = c.env.PUBLIC_BASE_URL;
-  const url = `${base}/p/${product.slug}`;
+  const url = `${base}/product/${product.slug}`;
   const title = `${product.name}${product.brand ? ` by ${product.brand}` : ""} | ${s.store.name}`;
   const desc = (richTextToPlain(product.description) || `${product.name} — buy online with local delivery.`).replace(/\s+/g, " ").slice(0, 160);
   const image = product.images[0]?.url ? new URL(product.images[0].url as string, base).toString() : undefined;

@@ -3,7 +3,8 @@ import { Link } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { istDateTime, rupees } from "../../../lib/format";
 import { useSession } from "../../session";
-import { DataTable, EmptyState, ErrorBanner, Field, Modal, Notice, PageHeader, Pagination, Spinner, Stat, Tabs, useAsync, useToast } from "../../ui";
+import { Icon } from "../../icons";
+import { DataTable, EmptyState, ErrorBanner, Field, Modal, Notice, PAGE_SIZE, PageHeader, Pagination, Spinner, Stat, Tabs, useAsync, useToast } from "../../ui";
 import { describeError, type Page, todayIst, useUrlFilters, WarningBadge } from "../_ops/common";
 import { CARD, ROW, S } from "./look";
 import { loadVariant, type PickedVariant, VariantPicker } from "./VariantPicker";
@@ -103,8 +104,12 @@ export default function Inventory() {
           ) : tab === "batches" ? (
             <VariantPicker onPick={pickVariant} />
           ) : (
-            <details>
-              <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-green">Filter by product or SKU</summary>
+            <details className="group">
+              <summary className="inline-flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-[10px] border border-green/25 bg-green-soft px-4 font-semibold text-green hover:border-green/50 hover:bg-green-pale [&::-webkit-details-marker]:hidden">
+                <Icon name="filter" size={18} />
+                Filter by product or SKU
+                <Icon name="chevron" size={16} className="transition-transform group-open:rotate-90" />
+              </summary>
               <div className="mt-3">
                 <VariantPicker onPick={pickVariant} />
               </div>
@@ -194,7 +199,7 @@ function Warnings({ onAdjust, canAdjust, rev }: { onAdjust: (v: PickedVariant) =
 }
 
 function Movements({ variantId, page, onPage, rev }: { variantId: number | null; page: number; onPage: (p: number) => void; rev: number }) {
-  const res = useAsync(() => adminApi.op<Page<any>>("list_inventory_movements", { variant_id: variantId ?? undefined, page, limit: 50 }), [variantId, page, rev]);
+  const res = useAsync(() => adminApi.op<Page<any>>("list_inventory_movements", { variant_id: variantId ?? undefined, page, limit: PAGE_SIZE }), [variantId, page, rev]);
   return (
     <>
       <ErrorBanner error={res.error} onRetry={res.reload} />
@@ -245,6 +250,7 @@ function Batches({ variantId, rev }: { variantId: number; rev: number }) {
         ) : (
           <DataTable
             rows={res.data ?? []}
+            resetKey={variantId}
             rowKey={(r) => r.id}
             empty="No batches recorded for this SKU. Record one when receiving stock."
             columns={[

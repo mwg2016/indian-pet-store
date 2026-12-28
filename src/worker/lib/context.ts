@@ -77,7 +77,7 @@ export function expandPerms(granted: string[], universe: string[]): Set<string> 
 }
 
 export const ALL_PERMISSIONS = [
-  "catalog:read", "catalog:write", "inventory:write", "customers:read", "customers:write", "customers:pii", "customers:merge",
+  "catalog:read", "catalog:write", "catalog:delete", "inventory:write", "customers:read", "customers:write", "customers:pii", "customers:merge",
   "customers:delete", "segments:write", "orders:read", "orders:write", "payments:read", "payments:write", "refunds:request",
   "refunds:approve", "discounts:read", "discounts:write", "delivery:read", "delivery:write", "reminders:read", "reminders:write",
   "messages:read", "messages:send", "campaigns:read", "campaigns:write", "campaigns:confirm", "reports:read", "settings:read",

@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { adminApi } from "../../lib/api";
 import { istDateTime } from "../../lib/format";
-import { ErrorBanner, PageHeader, Pagination, Spinner, useAsync } from "../ui";
+import { ErrorBanner, PAGE_SIZE, PageHeader, Pagination, Spinner, useAsync } from "../ui";
 import { addDaysToDate, istDayStartUtc, type Page, prettyJson, useDebounced, useUrlFilters } from "./_ops/common";
 
 const FILTERS = ["actor", "action", "resource_type", "resource_id", "source", "from", "to"] as const;
@@ -27,7 +27,7 @@ export default function AuditLog() {
     from: f.from ? istDayStartUtc(f.from) : undefined,
     to: f.to ? istDayStartUtc(addDaysToDate(f.to, 1)) : undefined,
     page,
-    limit: 50,
+    limit: PAGE_SIZE,
   };
   const list = useAsync(() => adminApi.op<Page<any>>("get_audit_log", input), [JSON.stringify(input)]);
   const [open, setOpen] = useState<number | null>(null);

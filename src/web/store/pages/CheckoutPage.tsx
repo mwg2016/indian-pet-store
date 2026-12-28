@@ -3,10 +3,11 @@ import { Link, useNavigate } from "react-router";
 import { ApiError, storeApi } from "../../lib/api";
 import { newIdempotencyKey, rupees } from "../../lib/format";
 import { Alert, ErrorState, Spinner } from "../components/bits";
-import { CouponForm, DisplayH2, Receipt, ReceiptLines, useLineProducts } from "../components/CartReceipt";
+import { CouponForm, DisplayH2, EmptyCart, Receipt, ReceiptLines, useLineProducts } from "../components/CartReceipt";
 import { QuoteTotals } from "../components/OrderSummary";
 import { Turnstile } from "../components/Turnstile";
 import { type CartLine, MAX_LINE_QTY, useCart } from "../cart";
+import { addressLineProblem } from "../../../shared/address";
 import { EMAIL_RE, fieldErrorsFrom, INDIAN_STATES, normalizeIndianMobile, payOnline, withQuery } from "../checkout-utils";
 import { useStoreData } from "../config";
 import { clearSessionValue, errorMessage, isPinPrompt, PIN_RE, sessionValue, useDocumentMeta, useFetch, useQuote } from "../hooks";
@@ -205,6 +206,10 @@ export default function CheckoutPage() {
       if (form.city.trim().length < 2) e.city = "Enter your city";
       if (form.state.trim().length < 2) e.state = "Select your state";
       if (form.line1.trim().length < 3) e.line1 = "Enter house / flat number, street and area";
+      else {
+        const p = addressLineProblem(form.line1, form.pincode);
+        if (p) e.line1 = p;
+      }
     }
     return e;
   };
@@ -413,7 +418,7 @@ export default function CheckoutPage() {
                 {pinStatus?.text}
               </div>
               <Field id={`${formId}-line1`} label="House, street and area" error={errors.line1}>
-                <input {...inputProps("line1")} className={INPUT} autoComplete="street-address" maxLength={200} required />
+                <input {...inputProps("line1")} className={INPUT} autoComplete="address-line1" maxLength={200} required />
               </Field>
             </>
           ) : (
@@ -422,7 +427,7 @@ export default function CheckoutPage() {
             </p>
           )}
           <Field id={`${formId}-note`} label={fulfillment === "delivery" ? "Landmark or delivery note" : "Note for the shop"} optional error={errors.note}>
-            <input {...inputProps("note")} className={INPUT} maxLength={500} />
+            <input {...inputProps("note")} className={INPUT} autoComplete="off" maxLength={500} />
           </Field>
           {pickupEnabled ? (
             <>
@@ -565,21 +570,6 @@ export default function CheckoutPage() {
         </div>
       )}
     </div>
-    </div>
-  );
-}
-
-/** Empty cart: a short note and a way back to the shop. */
-function EmptyCart() {
-  return (
-    <div className="gutter flex flex-1 items-start justify-center pt-16 pb-20">
-      <div className="flex w-full max-w-[480px] flex-col items-center gap-4 rounded-[6px] bg-mist px-6 py-12 text-center">
-        <h1 className="m-0 text-[28px] leading-tight font-semibold">Your cart is empty</h1>
-        <p className="m-0 text-[15px] text-ink-soft">Find what your pet needs, then come back here to check out.</p>
-        <Link to="/shop" className="mt-1 inline-flex h-12 items-center rounded-[4px] bg-green px-8 text-[15px] font-semibold text-white no-underline hover:bg-green-deep">
-          Start shopping
-        </Link>
-      </div>
     </div>
   );
 }

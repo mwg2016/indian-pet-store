@@ -1,6 +1,6 @@
 /**
  * Daily housekeeping: prunes operational data so the database stays small (D1 Free: 500 MB per
- * database; set DB_STORAGE_LIMIT_MB to see usage as a percentage).
+ * database, the default limit on D1; DB_STORAGE_LIMIT_MB sets another, and gives PostgreSQL one).
  *
  * Only operational data is pruned here. Business and legal records — orders, payments, refunds,
  * consent events, audit logs, prescriptions, message history, campaign results — are kept until the
@@ -78,10 +78,17 @@ export async function housekeeping(env: Env) {
 
 const GROWTH_TABLES = ["orders", "customers", "messages", "audit_logs", "campaign_recipients", "inventory_movements", "outbox_jobs", "webhook_events"] as const;
 
-/** Storage limit from DB_STORAGE_LIMIT_MB (decimal MB, as hosting plans state them); null when unset. */
-export function storageLimitBytes(limitMb: string | undefined): number | null {
+/** D1's size limit for one database on the Free plan (docs/DATA_BUDGET.md, from Cloudflare's D1 limits page). */
+export const D1_FREE_LIMIT_MB = 500;
+
+/**
+ * Storage limit from DB_STORAGE_LIMIT_MB (decimal MB, as hosting plans state them). Unset: D1's Free-plan limit on
+ * D1, and none on PostgreSQL (its limit depends on the provider's plan).
+ */
+export function storageLimitBytes(limitMb: string | undefined, dialect?: string): number | null {
   const mb = Number(limitMb);
-  return limitMb && Number.isFinite(mb) && mb > 0 ? Math.round(mb * 1000 * 1000) : null;
+  if (limitMb && Number.isFinite(mb) && mb > 0) return Math.round(mb * 1000 * 1000);
+  return dialect === "sqlite" ? D1_FREE_LIMIT_MB * 1000 * 1000 : null;
 }
 
 /**
@@ -95,7 +102,7 @@ export async function storageUsage(db: Db, limitMb?: string) {
   const res = await db.prepare(`SELECT ${GROWTH_TABLES.map((t) => `(SELECT COALESCE(MAX(id), 0) FROM ${t}) AS ${t}`).join(", ")}${pgSize}`).all<Record<string, number>>();
   const row = res.results[0];
   const dbBytes = db.dialect === "postgres" ? Number(row?.schema_bytes ?? 0) : res.meta.size_after;
-  const limit = storageLimitBytes(limitMb);
+  const limit = storageLimitBytes(limitMb, db.dialect);
   const pct = limit ? Math.round((dbBytes / limit) * 1000) / 10 : null;
   return {
     db_bytes: dbBytes,

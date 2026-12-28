@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { istDateTime } from "../../../lib/format";
 import { useSession } from "../../session";
-import { EmptyState, PageHeader, Spinner, useAsync } from "../../ui";
+import { EmptyState, PAGE_SIZE, PageHeader, Pagination, Spinner, useAsync } from "../../ui";
 import { Chip, CONSENT_LABEL, OpError, relativeTime, useDebounced, useNow, useOp, usePolling } from "../_crm/kit";
 
 interface ConversationRow {
@@ -44,7 +44,12 @@ export default function Inbox() {
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 350);
   const [unreadOnly, setUnreadOnly] = useState(false);
-  const list = useAsync(() => adminApi.op<{ items: ConversationRow[]; has_more: boolean }>("list_conversations", { q: dq || undefined, unread_only: unreadOnly || undefined, limit: 50 }), [dq, unreadOnly]);
+  const [page, setPage] = useState(1);
+  useEffect(() => setPage(1), [dq, unreadOnly]);
+  const list = useAsync(
+    () => adminApi.op<{ items: ConversationRow[]; has_more: boolean }>("list_conversations", { q: dq || undefined, unread_only: unreadOnly || undefined, page, limit: PAGE_SIZE }),
+    [dq, unreadOnly, page],
+  );
   usePolling(() => void list.reload(), POLL_MS);
   const now = useNow(30_000);
 
@@ -90,6 +95,7 @@ export default function Inbox() {
                 </li>
               ))}
             </ul>
+            <Pagination page={page} hasMore={!!list.data?.has_more} onPage={setPage} />
           </div>
         </aside>
         <section className={`${convId ? "flex" : "hidden md:flex"} relative min-h-0 min-w-0 flex-col`}>

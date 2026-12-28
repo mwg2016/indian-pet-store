@@ -7,7 +7,7 @@ const received = (iso: string) =>
   new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true, timeZone: "Asia/Kolkata" }).format(new Date(iso));
 import { Icon } from "../../icons";
 import { useSession } from "../../session";
-import { EmptyState, ErrorBanner, PageHeader, Spinner, useAsync } from "../../ui";
+import { EmptyState, ErrorBanner, PageHeader, Spinner, useAsync, usePaged } from "../../ui";
 import { useRun } from "../_ops/common";
 import { type Order, SUB } from "./orderPanels";
 
@@ -51,6 +51,7 @@ function Queue() {
   const navigate = useNavigate();
   const queue = useAsync(loadQueue, []);
   const rows = queue.data?.items ?? [];
+  const paged = usePaged(rows);
   // A click anywhere on a row opens its review, unless it was on a link or text was being selected.
   const openRow = (e: React.MouseEvent, id: number) => {
     if ((e.target as Element).closest("a, button") || window.getSelection()?.toString()) return;
@@ -84,7 +85,7 @@ function Queue() {
                 </tr>
               </thead>
               <tbody className="[&>tr:last-child>*]:border-b-0">
-                {rows.map((r) => (
+                {paged.rows.map((r) => (
                   <tr key={r.id} className="group cursor-pointer" onClick={(e) => openRow(e, r.id)}>
                     <th scope="row" className={`${cell} pl-3`}>
                       <Link to={`/admin/prescriptions/${r.id}`} className="inline-flex min-h-11 items-center font-semibold whitespace-nowrap text-green underline underline-offset-4">
@@ -99,6 +100,7 @@ function Queue() {
               </tbody>
             </table>
           </div>
+          {paged.pager}
         </section>
       )}
     </div>

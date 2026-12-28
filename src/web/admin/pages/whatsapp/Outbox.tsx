@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { istDateTime } from "../../../lib/format";
 import { useSession } from "../../session";
-import { DataTable, Notice, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../../ui";
+import { DataTable, Notice, PAGE_SIZE, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../../ui";
 import { Chip, ConfirmModal, OpError, relativeTime, useOp, usePolling } from "../_crm/kit";
 
 interface Job {
@@ -40,7 +40,7 @@ export default function Outbox() {
   const op = useOp();
   useEffect(() => setPage(1), [status]);
   useEffect(() => setChecked(false), [retry]);
-  const list = useAsync(() => adminApi.op<{ items: Job[]; has_more: boolean }>("list_outbox", { status: status || undefined, page, limit: 50 }), [status, page]);
+  const list = useAsync(() => adminApi.op<{ items: Job[]; has_more: boolean }>("list_outbox", { status: status || undefined, page, limit: PAGE_SIZE }), [status, page]);
   usePolling(() => void list.reload(), 30_000, status === "" || status === "pending" || status === "leased");
   const rows = (list.data?.items ?? []).filter((j) => !related || j.related_type === related);
 

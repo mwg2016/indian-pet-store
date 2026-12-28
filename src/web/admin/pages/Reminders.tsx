@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router";
 import { adminApi } from "../../lib/api";
 import { istDateTime } from "../../lib/format";
 import { useSession } from "../session";
-import { Field, Modal, Notice, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from "../ui";
+import { Field, Modal, Notice, PAGE_SIZE, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from "../ui";
 import { Chip, ConfirmModal, CustomerPicker, type CustomerLite, isoToIstDate, KV, OpError, relativeTime, todayIst, useOp, VariantPicker } from "./_crm/kit";
 import { isDirty } from "./_ops/common";
 import { ChatBubble, H2, Pill, PillTabs, shortDate, T } from "./customers/look";
@@ -102,7 +102,7 @@ export default function Reminders() {
 
   const dayFilter = day ? { due_after: dayStart(day), due_before: dayStart(addDays(day, 1)) } : {};
   const list = useAsync(
-    () => adminApi.op<{ items: Reminder[]; has_more: boolean }>("list_reminders", { status: tab === "all" ? undefined : tab, customer_id: customerId, page, limit: 25, ...dayFilter }),
+    () => adminApi.op<{ items: Reminder[]; has_more: boolean }>("list_reminders", { status: tab === "all" ? undefined : tab, customer_id: customerId, page, limit: PAGE_SIZE, ...dayFilter }),
     [tab, customerId, page, day],
   );
   const stats = useAsync(() => adminApi.op<Stats>("get_reminder_stats", {}), []);

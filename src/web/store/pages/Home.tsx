@@ -303,7 +303,7 @@ function FoodFinder() {
                 <strong className="text-[24px] leading-[1.2] font-semibold tracking-[-0.015em]">{pick.name}</strong>
                 <span className="text-ink-soft">{[pick.brand, pick.pack_title].filter(Boolean).join(", ")}</span>
                 <span className="pt-1.5 pb-2 text-[22px] font-semibold">{rupees(pick.min_price_paise)}</span>
-                <Link to={`/p/${pick.slug}`} className="rounded-[6px] bg-green px-[22px] py-3 font-semibold text-white no-underline hover:bg-green-deep">
+                <Link to={`/product/${pick.slug}`} className="rounded-[6px] bg-green px-[22px] py-3 font-semibold text-white no-underline hover:bg-green-deep">
                   View product
                 </Link>
               </div>
@@ -688,7 +688,7 @@ export default function Home() {
   const health = healthCat && (healthList.data?.items.length ?? 0) > 0 ? healthCat : null;
   // "Vet medicines" in the headline only when medicines are really on sale: a "Veterinary diets" category is food.
   const medicines = !!health && (healthList.data?.items ?? []).some((p) => p.medicine_class && p.medicine_class !== "ordinary");
-  const reminderTarget = items.find(isFood) ? `/p/${items.find(isFood)!.slug}` : "/shop";
+  const reminderTarget = items.find(isFood) ? `/product/${items.find(isFood)!.slug}` : "/shop";
   useDocumentMeta(s ? `${s.name} — ${s.tagline}` : null, s ? `${s.tagline}. Order pet food and supplies online with local delivery.` : null);
 
   return (

@@ -12,6 +12,7 @@ import { OPS, runOp } from "../ops";
 import { changeOwnPassword, createSession, loadSession, passwordLogin, revokeSession, setStaffPassword, type StaffUser, userForEmail, verifyAccessJwt } from "../services/auth";
 import { addProductImage } from "../services/catalog";
 import { exportCsv, importCustomers, importProducts } from "../services/importexport";
+import { invoiceCsp, invoiceHtml } from "../services/invoice";
 import { getOrder } from "../services/orders";
 import { getSettings } from "../services/settings";
 import { clientIp, errorResponse, type HonoEnv, isSecure, originAllowed, readJson } from "./util";
@@ -204,23 +205,10 @@ admin.get("/orders/:id/invoice", async (c) => {
   const o: any = await getOrder({ ...ctx, perms: new Set([...ctx.perms, "customers:pii"]) }, { order_id: Number(c.req.param("id")) });
   await audit(ctx, { action: "order.invoice_view", resourceType: "order", resourceId: o.order_number });
   const s = await getSettings(c.env.DB);
-  const rs = (p: number) => `₹${(p / 100).toFixed(2)}`;
-  const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-  const addr = o.shipping_address;
-  const rows = (o.items as any[]).map((i) => `<tr><td>${esc(i.product_name)}<br><small>${esc(i.variant_title)} · ${esc(i.sku)}${i.hsn_code ? ` · HSN ${esc(i.hsn_code)}` : ""}</small></td><td>${i.quantity}</td><td>${rs(i.unit_price_paise)}</td><td>${rs(i.line_discount_paise)}</td><td>${(i.tax_rate_bp / 100).toFixed(1)}%<br><small>${rs(i.line_tax_paise)}</small></td><td>${rs(i.line_total_paise)}</td></tr>`).join("");
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Invoice ${esc(o.order_number)}</title>
-<style>body{font:14px system-ui,sans-serif;max-width:800px;margin:24px auto;color:#111}h1{font-size:20px;margin:0}table{width:100%;border-collapse:collapse;margin:16px 0}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left;vertical-align:top}th{background:#f6f6f6}.r{text-align:right}.muted{color:#666}.tot td{border:none;padding:2px 6px}@media print{button{display:none}}</style></head>
-<body><button onclick="print()">Print</button>
-<div style="display:flex;justify-content:space-between;margin-top:12px"><div><h1>${esc(s.store.name)}</h1><div class="muted">${esc(s.store.address)}<br>${esc(s.store.phone)}${s.store.gstin ? `<br>GSTIN: ${esc(s.store.gstin)}` : ""}</div></div>
-<div class="r"><strong>${o.payment_status === "paid" ? "Tax Invoice" : "Order Receipt"}</strong><br>${esc(o.order_number)}<br>${new Date(o.placed_at).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}</div></div>
-<p><strong>Bill to:</strong> ${esc(o.customer_name)} · ${esc(o.customer_phone)}${addr ? `<br>${esc(addr.line1)}${addr.line2 ? ", " + esc(addr.line2) : ""}, ${esc(addr.city)}, ${esc(addr.state)} ${esc(addr.pincode)}` : "<br>Store pickup"}</p>
-<table><tr><th>Item</th><th>Qty</th><th>Rate</th><th>Discount</th><th>GST (incl.)</th><th>Amount</th></tr>${rows}</table>
-<table class="tot" style="width:auto;margin-left:auto"><tr><td>Subtotal</td><td class="r">${rs(o.subtotal_paise)}</td></tr><tr><td>Discount</td><td class="r">−${rs(o.discount_paise)}</td></tr>
-<tr><td>Delivery</td><td class="r">${rs(o.delivery_fee_paise)}</td></tr><tr><td><strong>Total</strong></td><td class="r"><strong>${rs(o.total_paise)}</strong></td></tr>
-<tr><td class="muted">GST included</td><td class="r muted">${rs(o.tax_paise)}</td></tr><tr><td>Paid (${esc(o.payment_method)})</td><td class="r">${rs(o.amount_paid_paise)}</td></tr>
-${o.amount_refunded_paise ? `<tr><td>Refunded</td><td class="r">${rs(o.amount_refunded_paise)}</td></tr>` : ""}</table>
-<p class="muted">Prices include GST. Tax treatment and invoice format must be confirmed by the store's accountant before launch.</p></body></html>`;
-  return c.html(html);
+  const nonce = randomCode(24);
+  // Its own security policy: the /api/* one would block the page's styles and its Print button.
+  c.header("Content-Security-Policy", invoiceCsp(nonce));
+  return c.html(invoiceHtml(o, s.store, nonce));
 });
 
 admin.all("*", () => {

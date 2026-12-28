@@ -3,7 +3,8 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { rupees } from "../../../lib/format";
 import { useSession } from "../../session";
-import { ErrorBanner, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from "../../ui";
+import { Icon } from "../../icons";
+import { ErrorBanner, PAGE_SIZE, PageHeader, Pagination, Spinner, StatusBadge, useAsync } from "../../ui";
 import { addDaysToDate, istDayStartUtc, type Page, PAYMENT_METHOD_LABEL, SOURCE_LABEL, useDebounced, useUrlFilters } from "../_ops/common";
 import { paymentText, SUB, sourceText, statusText, TABLE, TD, TH, whenText } from "./orderPanels";
 
@@ -38,7 +39,7 @@ export default function OrdersList() {
     cod_outstanding: f.cod === "1" || undefined,
     rx_pending: f.rx === "1" || undefined,
     page,
-    limit: 25,
+    limit: PAGE_SIZE,
   };
   const key = JSON.stringify(input);
   const list = useAsync(() => adminApi.op<Page<any>>("list_orders", input), [key]);
@@ -86,6 +87,7 @@ export default function OrdersList() {
             onChange={(e) => setSearch(e.target.value)}
           />
           <button type="button" className="btn-secondary" aria-expanded={moreOpen} aria-controls="order-filters" onClick={() => setMoreOpen((x) => !x)}>
+            <Icon name="filter" size={18} />
             More filters{moreActive ? ` (${moreActive})` : ""}
           </button>
         </div>

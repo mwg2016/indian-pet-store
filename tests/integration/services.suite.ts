@@ -358,6 +358,64 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect(total).toBeGreaterThan(1000);
     });
 
+    it("deletes a product for good with its photo, stock and links, but keeps one that is in an order", async () => {
+      const calls: { method: string; url: string; body: any }[] = [];
+      const realFetch = globalThis.fetch;
+      vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
+        const url = String(input?.url ?? input);
+        if (!url.startsWith("https://github.test/")) return realFetch(input, init);
+        calls.push({ method: init.method, url, body: init.body ? JSON.parse(init.body) : null });
+        if (init.method === "PUT") return new Response(JSON.stringify({ content: { sha: "del-sha" } }), { status: 201 });
+        return new Response("{}", { status: 200 });
+      });
+      try {
+        const p = await op("create_product", { name: "Delete Me Treats", pet_type: "dog", variants: [{ sku: "DM-1", title: "100 g", mrp_paise: 10000, price_paise: 9000, stock_on_hand: 3 }] });
+        const id = p.id ?? p.product?.id;
+        const vid = id * 1000 + 1;
+        await op("adjust_inventory", { variant_id: vid, delta: 2, reason: "receive", batch: { batch_no: "DB1" } });
+        await op("set_reminder_rule", { product_id: id, is_enabled: true, duration_days: 15 });
+        await op("create_reminder", { customer_id: customerId, variant_id: vid, duration_days: 30 });
+        await q("INSERT INTO product_related (product_id, related_product_id) VALUES (?, ?)", productId, id);
+        await addProductImage(ctx, id, { key: `products/${id}/bag.webp`, data: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, "Bag");
+        // Alt text: trimmed, and kept in the photo's entry of the images list.
+        const photoId = id * 1000 + 1;
+        expect(await op("update_product_image", { image_id: photoId, alt: "  Bag of   chicken treats " })).toEqual({ id: photoId, alt: "Bag of chicken treats" });
+        expect((await op("get_product", { id })).images[0].alt).toBe("Bag of chicken treats");
+        await expect(op("update_product_image", { image_id: id * 1000 + 9, alt: "x" })).rejects.toMatchObject({ code: "NOT_FOUND" });
+        // A photo link pointing into another product's folder must never be deleted from GitHub.
+        const imgs = JSON.parse((await q("SELECT images FROM products WHERE id = ?", id))[0].images);
+        imgs.push({ ...imgs[0], id: imgs[0].id + 1, url: `${productId}/not-mine.webp`, github_sha: "other-sha", sort_order: 1 });
+        await q("UPDATE products SET images = ? WHERE id = ?", JSON.stringify(imgs), id);
+
+        // Operations staff can edit products but not delete them; nor can the AI scopes.
+        await expect(runOp({ ...ctx, perms: permsForRole("operations") }, "delete_product", { product_id: id })).rejects.toMatchObject({ code: "FORBIDDEN" });
+        // The test product is in an order (placed, then cancelled): kept.
+        await expect(op("delete_product", { product_id: productId })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("archive it instead") });
+
+        const r = await op("bulk_delete_products", { product_ids: [productId, id, 987654] });
+        expect(r.deleted).toEqual([id]);
+        expect(r.photos_left_on_github).toBe(0);
+        expect(r.kept).toEqual([
+          { id: productId, name: "Test Kibble Chicken", reason: expect.stringMatching(/^In \d+ orders?, .*archive it instead$/) },
+          { id: 987654, name: "#987654", reason: "Product not found" },
+        ]);
+        expect(await q("SELECT id FROM products WHERE id = ?", id)).toEqual([]);
+        expect(await q("SELECT id FROM products WHERE id = ?", productId)).toHaveLength(1);
+        expect(await q("SELECT id FROM inventory_movements WHERE variant_id = ?", vid)).toEqual([]);
+        expect(await q("SELECT id FROM inventory_batches WHERE variant_id = ?", vid)).toEqual([]);
+        expect(await q("SELECT id FROM reminder_rules WHERE product_id = ?", id)).toEqual([]);
+        expect(await q("SELECT product_id FROM product_related WHERE related_product_id = ?", id)).toEqual([]);
+        expect(await q("SELECT status, status_reason FROM reminders WHERE variant_id = ?", vid)).toEqual([{ status: "cancelled", status_reason: "product_deleted" }]);
+        const [log] = await q("SELECT before_json FROM audit_logs WHERE action = 'product.delete' AND resource_id = ?", String(id));
+        expect(JSON.parse(log.before_json)).toMatchObject({ name: "Delete Me Treats", skus: ["DM-1"] });
+        const deletes = calls.filter((c) => c.method === "DELETE");
+        expect(deletes).toEqual([{ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${id}/bag.webp`, body: expect.objectContaining({ sha: "del-sha" }) }]);
+        await expect(op("delete_product", { product_id: id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it("refuses a COD entry made against an amount that changed meanwhile (compare-and-set)", async () => {
       const o = await op("create_order", { customer: { name: "Walk In", phone: "9811111111" }, items: [{ variant_id: v1, quantity: 1 }], fulfillment: "pickup", payment_method: "cod" });
       const id = (o.order ?? o).id;

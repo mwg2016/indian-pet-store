@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { adminApi } from "../../lib/api";
 import { istDateTime, rupees } from "../../lib/format";
 import { useSession } from "../session";
-import { EmptyState, ErrorBanner, Field, Modal, MoneyInput, Notice, PageHeader, Spinner, StatusBadge, Tabs, useAsync } from "../ui";
+import { EmptyState, ErrorBanner, Field, Modal, MoneyInput, Notice, PageHeader, Spinner, StatusBadge, Tabs, useAsync, usePaged } from "../ui";
 import { bpToPercent, Checkbox, ConfirmModal, describeError, isDirty, istLocalToUtc, useDebounced, useRun, utcToIstLocal } from "./_ops/common";
 
 interface Draft {
@@ -126,6 +126,7 @@ export default function Discounts() {
   };
 
   const rows = list.data ?? [];
+  const paged = usePaged(rows, tab);
   const catName = (id: number) => cats.data?.find((c) => c.id === id)?.name ?? `#${id}`;
   const groupName = (id: number) => groups.data?.find((g) => g.id === id)?.name ?? `#${id}`;
 
@@ -166,7 +167,7 @@ export default function Discounts() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-stone-100">
-                {rows.map((d) => {
+                {paged.rows.map((d) => {
                   const el = parseElig(d.eligibility);
                   const st = status(d);
                   return (
@@ -208,6 +209,7 @@ export default function Discounts() {
             </table>
           </div>
         )}
+        {paged.pager}
       </div>
 
       {draft && initial && (

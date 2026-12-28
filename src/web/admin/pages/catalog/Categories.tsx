@@ -1,8 +1,8 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { useSession } from "../../session";
-import { EmptyState, ErrorBanner, Field, Modal, PageHeader, Spinner, useAsync } from "../../ui";
+import { EmptyState, ErrorBanner, Field, Modal, PageHeader, Spinner, useAsync, usePaged } from "../../ui";
 import { ConfirmModal, describeError, isDirty, useRun } from "../_ops/common";
 import { compressImage } from "./imageCompress";
 import { CARD, H2, ROW, S } from "./look";
@@ -53,6 +53,17 @@ export default function Categories() {
   const cats = list.data ?? [];
   const roots = cats.filter((c) => !c.parent_id || !cats.some((x) => x.id === c.parent_id));
   const children = (id: number) => cats.filter((c) => c.parent_id === id);
+  // The tree in display order (each parent, then its sub-categories), shown PAGE_SIZE rows at a time.
+  const flat: { c: Cat; depth: number }[] = [];
+  const seen = new Set<number>();
+  const walk = (c: Cat, depth: number) => {
+    if (seen.has(c.id)) return;
+    seen.add(c.id);
+    flat.push({ c, depth });
+    for (const ch of children(c.id)) walk(ch, depth + 1);
+  };
+  for (const c of roots) walk(c, 0);
+  const paged = usePaged(flat);
 
   /** Replaces the picked photo, freeing the old preview. */
   const pickPhoto = (next: PickedPhoto | null) => {
@@ -119,8 +130,7 @@ export default function Categories() {
   };
 
   const renderRow = (c: Cat, depth: number): ReactNode => (
-    <Fragment key={c.id}>
-      <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-3 last:border-b-0">
+      <li key={c.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line py-3 last:border-b-0">
         <div className="min-w-0 flex-1" style={{ paddingLeft: depth * 22 }}>
           <div className="flex flex-wrap items-center gap-2">
             {depth > 0 && <span className="text-faint" aria-hidden>└</span>}
@@ -141,8 +151,6 @@ export default function Categories() {
           </div>
         )}
       </li>
-      {children(c.id).map((ch) => renderRow(ch, depth + 1))}
-    </Fragment>
   );
 
   return (
@@ -164,7 +172,8 @@ export default function Categories() {
               <h2 className={H2}>{cats.length} categor{cats.length === 1 ? "y" : "ies"}</h2>
               <span className={S}>{cats.filter((c) => c.is_active).length} in the store menu</span>
             </div>
-            <ul className="-mt-1 flex flex-col">{roots.map((c) => renderRow(c, 0))}</ul>
+            <ul className="-mt-1 flex flex-col">{paged.rows.map(({ c, depth }) => renderRow(c, depth))}</ul>
+            {paged.pager}
           </>
         )}
       </section>

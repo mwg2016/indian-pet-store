@@ -37,8 +37,9 @@ export function fieldErrorsFrom(details: unknown, message: string): { fields: Re
   }
   const m = message.toLowerCase();
   if (m.includes("mobile") || m.includes("phone")) fields.phone = message;
-  else if (m.includes("pin code") || m.includes("deliver to")) fields.pincode = message;
+  // Before the PIN code check: an address problem can mention a PIN code ("The address has PIN code …").
   else if (m.includes("delivery address")) fields.line1 = message;
+  else if (m.includes("pin code") || m.includes("deliver to")) fields.pincode = message;
   else if (m.includes("email")) fields.email = message;
   return { fields, general: Object.keys(fields).length ? null : message };
 }

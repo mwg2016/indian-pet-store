@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Spinner } from "./components/bits";
 import { Layout } from "./components/Layout";
 import { CartProvider } from "./cart";
@@ -28,7 +28,9 @@ export default function StoreApp() {
               <Route path="c/:slug" element={<Listing mode="category" />} />
               <Route path="search" element={<Listing mode="search" />} />
               <Route path="offers" element={<Listing mode="offers" />} />
-              <Route path="p/:slug" element={<ProductPage />} />
+              <Route path="product/:slug" element={<ProductPage />} />
+              {/* Older links (/p/slug) open the same product at its address. */}
+              <Route path="p/:slug" element={<OldProductLink />} />
               <Route path="cart" element={<CartPage />} />
               <Route path="checkout" element={<CheckoutPage />} />
               <Route path="order/:number" element={<OrderPage />} />
@@ -43,4 +45,11 @@ export default function StoreApp() {
       </CartProvider>
     </StoreDataProvider>
   );
+}
+
+/** An older product link (/p/slug): the same product at /product/slug, in place of this history entry. */
+function OldProductLink() {
+  const { slug = "" } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/product/${slug}`, search, hash }} replace />;
 }

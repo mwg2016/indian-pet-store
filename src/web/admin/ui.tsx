@@ -148,15 +148,44 @@ export function MoneyInput({ value, onChange, id, placeholder, disabled }: { val
   );
 }
 
-export function Pagination({ page, hasMore, onPage }: { page: number; hasMore: boolean; onPage: (p: number) => void }) {
+/** Rows per page in every admin list. */
+export const PAGE_SIZE = 25;
+
+/** Previous / Next under a list; hidden while everything fits on one page. `pages`: the total, when it is known. */
+export function Pagination({ page, hasMore, onPage, pages }: { page: number; hasMore: boolean; onPage: (p: number) => void; pages?: number }) {
   if (page === 1 && !hasMore) return null;
   return (
     <div className="flex items-center justify-end gap-2.5 px-5 py-3.5">
       <button className="btn-secondary" disabled={page <= 1} onClick={() => onPage(page - 1)}>Previous</button>
-      <span className="text-muted">Page {page}</span>
+      <span className="text-muted tabular-nums">Page {page}{pages ? ` of ${pages}` : ""}</span>
       <button className="btn-secondary" disabled={!hasMore} onClick={() => onPage(page + 1)}>Next</button>
     </div>
   );
+}
+
+/**
+ * Pages of a list that arrives whole (PAGE_SIZE rows each). Back to page 1 when `resetKey` changes (a tab or filter);
+ * a page past the end (after rows went away) shows the last page instead.
+ */
+export function usePaged<T>(rows: readonly T[] | null | undefined, resetKey?: unknown, size = PAGE_SIZE) {
+  const [page, setPage] = useState(1);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) first.current = false;
+    else setPage(1);
+  }, [resetKey]);
+  const all = rows ?? [];
+  const pages = Math.max(1, Math.ceil(all.length / size));
+  const current = Math.min(page, pages);
+  const slice = all.slice((current - 1) * size, current * size);
+  return {
+    rows: slice,
+    page: current,
+    pages,
+    total: all.length,
+    /** The Previous / Next bar for this list (nothing while it fits on one page). */
+    pager: <Pagination page={current} pages={pages} hasMore={current < pages} onPage={setPage} />,
+  };
 }
 
 // Chip colours from the design: peach = needs attention, pink = in progress, lilac = on its way,
@@ -192,9 +221,12 @@ export interface Column<T> {
   className?: string;
 }
 
-export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty = "Nothing here yet" }: { columns: Column<T>[]; rows: T[]; rowKey: (r: T) => string | number; onRowClick?: (r: T) => void; empty?: ReactNode }) {
-  if (!rows.length) return <EmptyState title={typeof empty === "string" ? empty : ""} hint={typeof empty === "string" ? undefined : empty} />;
+/** A table of rows, PAGE_SIZE to a page (pass `resetKey` to go back to page 1 when a filter changes). */
+export function DataTable<T>({ columns, rows: allRows, rowKey, onRowClick, empty = "Nothing here yet", resetKey }: { columns: Column<T>[]; rows: T[]; rowKey: (r: T) => string | number; onRowClick?: (r: T) => void; empty?: ReactNode; resetKey?: unknown }) {
+  const { rows, pager } = usePaged(allRows, resetKey);
+  if (!allRows.length) return <EmptyState title={typeof empty === "string" ? empty : ""} hint={typeof empty === "string" ? undefined : empty} />;
   return (
+    <>
     <div className="relative overflow-x-auto">
       <table className="w-full border-separate border-spacing-0 text-left">
         <thead>
@@ -215,6 +247,8 @@ export function DataTable<T>({ columns, rows, rowKey, onRowClick, empty = "Nothi
         </tbody>
       </table>
     </div>
+    {pager}
+    </>
   );
 }
 

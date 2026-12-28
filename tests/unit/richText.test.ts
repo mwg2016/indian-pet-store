@@ -46,8 +46,9 @@ describe("sanitizeRichText", () => {
     expect(sanitizeRichText('<a href="/c/food" target="_top">f</a>')).toBe('<a rel="noopener noreferrer nofollow" href="/c/food" target>f</a>');
   });
 
-  it("turns h1 into h2 and h5/h6 into h4", () => {
-    expect(sanitizeRichText('<h1 class="x">A</h1><h6>B</h6>')).toBe("<h2>A</h2><h4>B</h4>");
+  it("keeps all six heading levels, without classes", () => {
+    expect(sanitizeRichText('<h1 class="x">A</h1><h2>B</h2><h3>C</h3><h4>D</h4><h5>E</h5><h6 id="y">F</h6>')).toBe("<h1>A</h1><h2>B</h2><h3>C</h3><h4>D</h4><h5>E</h5><h6>F</h6>");
+    expect(sanitizeRichText('<h2 style="text-align: center">A</h2>')).toBe('<h2 style="text-align:center;">A</h2>');
   });
 });
 

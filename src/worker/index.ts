@@ -29,6 +29,8 @@ app.use(
     contentSecurityPolicy: { defaultSrc: ["'none'"], frameAncestors: ["'none'"] },
     crossOriginResourcePolicy: "same-origin",
     referrerPolicy: "strict-origin-when-cross-origin",
+    // A route that sets one of these itself keeps its own (the printable invoice carries a nonce policy).
+    overwrite: false,
   }),
 );
 

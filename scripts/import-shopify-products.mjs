@@ -16,7 +16,7 @@
 // What it does, per Shopify handle (one product, one variant per row with a price):
 //   • Title "Name | 80 g | Adult" → product name "Name", pack "80 g". Vendor → brand. Body HTML → the description
 //     as rich text, cleaned by src/shared/richText.ts (the same rules the Worker applies when staff save it).
-//     Shopify links are pointed at this store: /products/<handle> → /p/<slug> when that product is imported,
+//     Shopify links are pointed at this store: /products/<handle> → /product/<slug> when that product is imported,
 //     /collections/<x>-for-dogs → /c/<category>?pet=dog; a link with nowhere to go keeps its text only.
 //   • Category: the export's own "Category Head Name" › "Category Name" metafields become a two-level tree
 //     (spelling variants merged). A category that already has the same slug is reused.
@@ -449,7 +449,7 @@ if (LIMIT !== null && products.length > LIMIT) {
   const local = (href) => {
     const path = href.replace(/^https?:\/\/(?:www\.)?animeal\.in/i, "").split(/[?#]/)[0].replace(/\/+$/, "");
     let m = /^\/products\/([\w-]+)$/.exec(path);
-    if (m) return slugOf.has(m[1]) ? `/p/${slugOf.get(m[1])}` : null;
+    if (m) return slugOf.has(m[1]) ? `/product/${slugOf.get(m[1])}` : null;
     m = /^\/collections\/([\w-]+)$/.exec(path);
     if (!m) return null;
     if (PET[m[1]]) return `/shop?pet=${PET[m[1]]}`;

@@ -141,17 +141,22 @@ export function variantStockStmt(db: Db, variantId: number, onHand: number, rese
 
 /** Overwrite some fields of one variant (values as stored: flags 1/0). A null value removes the field (= null). */
 export function variantPatchStmt(db: Db, variantId: number, patch: Record<string, unknown>): DbStatement {
+  return itemPatchStmt(db, "variants", variantId, patch);
+}
+
+/** Merge `patch` into the variant or photo with this id; its product follows from the id (id / 1000). */
+export function itemPatchStmt(db: Db, col: "variants" | "images", itemId: number, patch: Record<string, unknown>): DbStatement {
   return stmt(
     db,
     pick(db,
-      `UPDATE products SET variants = (SELECT json_set(products.variants, '$[' || e.key || ']', json_patch(e.value, ?2))
-       FROM json_each(products.variants) AS e WHERE json_extract(e.value, '$.id') = CAST(?1 AS INTEGER))
+      `UPDATE products SET ${col} = (SELECT json_set(products.${col}, '$[' || e.key || ']', json_patch(e.value, ?2))
+       FROM json_each(products.${col}) AS e WHERE json_extract(e.value, '$.id') = CAST(?1 AS INTEGER))
      WHERE id = CAST(?1 AS INTEGER) / ${ID_SPAN}
-       AND ${HOLDS_ITEM(db, "variants")}`,
-      `UPDATE products SET variants = jsonb_item_patch(variants, CAST(?1 AS BIGINT), CAST(?2 AS JSONB))
+       AND ${HOLDS_ITEM(db, col)}`,
+      `UPDATE products SET ${col} = jsonb_item_patch(${col}, CAST(?1 AS BIGINT), CAST(?2 AS JSONB))
      WHERE id = CAST(?1 AS BIGINT) / ${ID_SPAN}
-       AND ${HOLDS_ITEM(db, "variants")}`),
-    variantId, JSON.stringify(patch),
+       AND ${HOLDS_ITEM(db, col)}`),
+    itemId, JSON.stringify(patch),
   );
 }
 

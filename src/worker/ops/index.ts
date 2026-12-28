@@ -85,6 +85,18 @@ export const OPS = {
     input: z.object({ product_id: z.number().int(), action: z.enum(["archive", "unarchive", "publish", "unpublish"]).default("archive") }),
     run: (ctx, i) => catalog.setProductStatus(ctx, i.product_id, i.action),
   }),
+  delete_product: op({
+    title: "Delete product", domain: "catalog", write: true, destructive: true,
+    description: "Delete a product for good: its sizes, photos, stock batches and history. Refused for a product that is in any order (archive it instead). Owner and admin only.",
+    input: id("product_id"),
+    run: (ctx, i) => catalog.deleteProduct(ctx, i.product_id),
+  }),
+  bulk_delete_products: op({
+    title: "Bulk delete products", domain: "catalog", write: true, destructive: true,
+    description: "Delete up to 50 products for good. Products that are in an order are kept and listed with the reason (archive those). Owner and admin only.",
+    input: z.object({ product_ids: z.array(z.number().int()).min(1).max(50) }),
+    run: (ctx, i) => catalog.deleteProducts(ctx, i.product_ids),
+  }),
   duplicate_product: op({
     title: "Duplicate product", domain: "catalog", write: true,
     description: "Copy a product and its variants (new SKUs, zero stock) as a draft.",
@@ -163,6 +175,12 @@ export const OPS = {
     description: "Batches/lots for a variant with expiry dates.",
     input: id("variant_id"),
     run: (ctx, i) => inventory.listBatches(ctx, i.variant_id),
+  }),
+  update_product_image: op({
+    title: "Set photo alt text", domain: "catalog", write: true,
+    description: "Set a product photo's alt text (what screen readers read out; empty = the product name). Up to 200 characters.",
+    input: z.object({ image_id: z.number().int().positive(), alt: z.string().max(300) }),
+    run: (ctx, i) => catalog.setProductImageAlt(ctx, i.image_id, i.alt),
   }),
   remove_product_image: op({
     title: "Remove product image", domain: "catalog", write: true, mcp: false,
@@ -514,7 +532,7 @@ export const OPS = {
   }),
   get_storage_usage: op({
     title: "Database storage usage", domain: "reports", write: false,
-    description: "Database size (D1) against the plan's storage limit when one is configured (DB_STORAGE_LIMIT_MB; otherwise no percentage), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.",
+    description: "Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.",
     input: z.object({}),
     run: (ctx) => {
       requirePerm(ctx, "reports:read");
@@ -696,6 +714,8 @@ const TOOL_PERM: Partial<Record<string, string>> = {
   merge_customers: "customers:merge",
   save_segment: "segments:write",
   erase_customer: "customers:delete",
+  delete_product: "catalog:delete",
+  bulk_delete_products: "catalog:delete",
   record_cod_collection: "payments:write",
   preview_refund: "refunds:request",
   confirm_refund: "refunds:approve",

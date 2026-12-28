@@ -4,7 +4,7 @@ import { adminApi } from "../../../lib/api";
 import { rupees } from "../../../lib/format";
 import { usePeek } from "../../peek";
 import { useSession } from "../../session";
-import { EmptyState, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../../ui";
+import { EmptyState, PAGE_SIZE, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../../ui";
 import { OpError } from "../_crm/kit";
 import { Card, LINK, shortDate, T } from "./waKit";
 
@@ -59,7 +59,7 @@ export function PastCampaigns() {
   const [status, setStatus] = useState<Filter>("");
   const [page, setPage] = useState(1);
   useEffect(() => setPage(1), [status]);
-  const list = useAsync(() => adminApi.op<{ items: Row[]; has_more: boolean }>("list_campaigns", { status: status || undefined, page, limit: 25 }), [status, page]);
+  const list = useAsync(() => adminApi.op<{ items: Row[]; has_more: boolean }>("list_campaigns", { status: status || undefined, page, limit: PAGE_SIZE }), [status, page]);
 
   // Delivered / read / failed / opt-out counts come from each started campaign's report (one small query each, this page only).
   const [counts, setCounts] = useState<Record<number, Counts>>({});

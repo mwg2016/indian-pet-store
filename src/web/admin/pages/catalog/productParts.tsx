@@ -11,7 +11,7 @@ import { useSession } from "../../session";
 import { Field, Modal, MoneyInput, Notice, useAsync } from "../../ui";
 import { Checkbox, describeError, isDirty, todayIst, useRun } from "../_ops/common";
 import { compressImage } from "./imageCompress";
-import { CARD, F, FI, H2, PackHero, ROW, S, TABLE, TD, TH, TR, TRH } from "./look";
+import { CARD, F, FI, H2, ROW, S, TABLE, TD, TH, TR, TRH } from "./look";
 
 export type Product = Record<string, any>;
 
@@ -428,27 +428,52 @@ export interface PendingPhoto {
   file: Blob;
   url: string; // object URL for the preview
   name: string;
+  /** Alt text typed before saving; empty = the product name. */
+  alt?: string;
 }
 
-/** Photos: adding or removing one waits for the page's Save (nothing is uploaded or deleted before). */
+/** One photo's alt text box, under the photo. */
+function AltInput({ value, placeholder, label, disabled, changed, onChange }: { value: string; placeholder: string; label: string; disabled?: boolean; changed?: boolean; onChange: (v: string) => void }) {
+  return (
+    <input
+      className={`input min-h-10 py-1.5 text-[14px] ${changed ? "border-green" : ""}`}
+      aria-label={label}
+      title={label}
+      placeholder={placeholder ? `Alt text: ${placeholder}` : "Alt text"}
+      maxLength={200}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  );
+}
+
+/** Photos: adding or removing one, or changing its alt text, waits for the page's Save (nothing is uploaded or deleted before). */
 export function ImagesPanel({
   images,
   removed,
   added,
+  alts,
   writable,
+  productName,
   onAdd,
   onToggleRemove,
   onDiscard,
-  art,
+  onAlt,
+  onAddedAlt,
 }: {
   images: any[];
   removed: number[];
   added: PendingPhoto[];
+  /** Unsaved alt text of saved photos, by photo id. */
+  alts: Record<number, string>;
   writable: boolean;
+  productName: string;
   onAdd: (photos: PendingPhoto[]) => void;
   onToggleRemove: (id: number) => void;
   onDiscard: (key: string) => void;
-  art: { id?: number; name: string; brand: string; category: string | null; pet: string; size: string | null };
+  onAlt: (id: number, alt: string) => void;
+  onAddedAlt: (key: string, alt: string) => void;
 }) {
   const [progress, setProgress] = useState<string | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
@@ -486,35 +511,39 @@ export function ImagesPanel({
         <span className={S}>The first photo shows in listings</span>
       </div>
       <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(130px,100%),1fr))] gap-3">
-        {images.length === 0 && added.length === 0 && (
-          <li>
-            <PackHero {...art} />
-          </li>
-        )}
         {images.map((img, i) => {
           const gone = removed.includes(img.id);
           const main = mainKey === `s${img.id}`;
+          const alt = alts[img.id] ?? img.alt ?? "";
           return (
-            <li key={img.id} className={`relative aspect-square overflow-hidden rounded-[14px] ${main ? "bg-pink" : "bg-mist"}`}>
-              <img src={img.url} alt={img.alt ?? ""} className={`h-full w-full object-contain ${gone ? "opacity-25" : ""}`} loading="lazy" />
-              {main && <span className="badge absolute top-2 left-2 bg-white text-ink">Main</span>}
-              {gone && <span className={`${TAG} text-red-deep`}>Removed when you save</span>}
-              {writable && (
-                <button type="button" className={`${CORNER} ${gone ? "text-green" : "text-red-deep"}`} onClick={() => onToggleRemove(img.id)} aria-label={gone ? `Keep photo ${i + 1}` : `Remove photo ${i + 1}`}>
-                  {gone ? "Undo" : "Remove"}
-                </button>
+            <li key={img.id} className="flex flex-col gap-1.5">
+              <div className={`relative aspect-square overflow-hidden rounded-[14px] ${main ? "bg-pink" : "bg-mist"}`}>
+                <img src={img.url} alt={alt || productName} className={`h-full w-full object-contain ${gone ? "opacity-25" : ""}`} loading="lazy" />
+                {main && <span className="badge absolute top-2 left-2 bg-white text-ink">Main</span>}
+                {gone && <span className={`${TAG} text-red-deep`}>Removed when you save</span>}
+                {writable && (
+                  <button type="button" className={`${CORNER} ${gone ? "text-green" : "text-red-deep"}`} onClick={() => onToggleRemove(img.id)} aria-label={gone ? `Keep photo ${i + 1}` : `Remove photo ${i + 1}`}>
+                    {gone ? "Undo" : "Remove"}
+                  </button>
+                )}
+              </div>
+              {!gone && (
+                <AltInput value={alt} placeholder={productName} disabled={!writable} label={`Alt text for photo ${i + 1}`} changed={img.id in alts} onChange={(v) => onAlt(img.id, v)} />
               )}
             </li>
           );
         })}
-        {added.map((ph) => (
-          <li key={ph.key} className={`relative aspect-square overflow-hidden rounded-[14px] outline-2 outline-offset-[-2px] outline-green outline-dashed ${mainKey === `n${ph.key}` ? "bg-pink" : "bg-mist"}`}>
-            <img src={ph.url} alt="" className="h-full w-full object-contain" />
-            {mainKey === `n${ph.key}` && <span className="badge absolute top-2 left-2 bg-white text-ink">Main</span>}
-            <span className={`${TAG} text-green`}>New, not saved</span>
-            <button type="button" className={`${CORNER} text-red-deep`} onClick={() => onDiscard(ph.key)} aria-label={`Remove new photo ${ph.name}`}>
-              Remove
-            </button>
+        {added.map((ph, i) => (
+          <li key={ph.key} className="flex flex-col gap-1.5">
+            <div className={`relative aspect-square overflow-hidden rounded-[14px] outline-2 outline-offset-[-2px] outline-green outline-dashed ${mainKey === `n${ph.key}` ? "bg-pink" : "bg-mist"}`}>
+              <img src={ph.url} alt={ph.alt || productName} className="h-full w-full object-contain" />
+              {mainKey === `n${ph.key}` && <span className="badge absolute top-2 left-2 bg-white text-ink">Main</span>}
+              <span className={`${TAG} text-green`}>New, not saved</span>
+              <button type="button" className={`${CORNER} text-red-deep`} onClick={() => onDiscard(ph.key)} aria-label={`Remove new photo ${ph.name}`}>
+                Remove
+              </button>
+            </div>
+            <AltInput value={ph.alt ?? ""} placeholder={productName} label={`Alt text for new photo ${i + 1}`} onChange={(v) => onAddedAlt(ph.key, v)} />
           </li>
         ))}
         <li>
@@ -531,7 +560,12 @@ export function ImagesPanel({
           )}
         </li>
       </ul>
-      {writable && <p className={S}>JPEG, PNG or WebP. Photos are resized to 1600 px in your browser and uploaded only when you save the product. Until there is a photo, the store shows the pack artwork.</p>}
+      {writable && (
+        <p className={S}>
+          JPEG, PNG or WebP. Photos are resized to 1600 px in your browser and uploaded only when you save the product. Until there is a photo, the store shows the pack artwork.
+          Alt text describes the photo for people who can’t see it and for search engines; left empty, the product name is used.
+        </p>
+      )}
       {errors.length > 0 && (
         <ul className="list-disc pl-5 font-semibold text-red-text" role="alert">
           {errors.map((e) => <li key={e}>{e}</li>)}

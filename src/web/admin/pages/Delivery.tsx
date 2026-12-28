@@ -2,7 +2,7 @@ import { useState } from "react";
 import { adminApi, storeApi } from "../../lib/api";
 import { rupees } from "../../lib/format";
 import { useSession } from "../session";
-import { EmptyState, ErrorBanner, Field, Modal, MoneyInput, Notice, PageHeader, Spinner, StatusBadge, useAsync } from "../ui";
+import { EmptyState, ErrorBanner, Field, Modal, MoneyInput, Notice, PageHeader, Spinner, StatusBadge, useAsync, usePaged } from "../ui";
 import { Checkbox, describeError, isDirty } from "./_ops/common";
 
 interface Zone {
@@ -125,6 +125,7 @@ export default function Delivery() {
   };
 
   const list = zones.data ?? [];
+  const paged = usePaged(list);
   const checkout = settings.data?.checkout;
 
   return (
@@ -185,7 +186,7 @@ export default function Delivery() {
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2">
-          {list.map((z) => (
+          {paged.rows.map((z) => (
             <div key={z.id} className={`card p-[22px] ${z.is_active ? "" : "opacity-70"}`}>
               <div className="flex items-start justify-between gap-2">
                 <div>
@@ -212,6 +213,7 @@ export default function Delivery() {
           ))}
         </div>
       )}
+      {paged.pager}
 
       <Modal
         open={!!draft}

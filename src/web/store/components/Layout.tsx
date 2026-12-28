@@ -157,7 +157,7 @@ function Wordmark({ name, className = "" }: { name: string; className?: string }
 function CartLink() {
   const { count } = useCart();
   return (
-    <Link to="/checkout" className="flex items-center gap-2 py-2.5 whitespace-nowrap font-semibold text-ink no-underline hover:text-green" aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}>
+    <Link to="/cart" className="flex items-center gap-2 py-2.5 whitespace-nowrap font-semibold text-ink no-underline hover:text-green" aria-label={`Cart, ${count} item${count === 1 ? "" : "s"}`}>
       <BagIcon />
       <span aria-hidden="true">Cart ({count > 99 ? "99+" : count})</span>
     </Link>
@@ -240,17 +240,17 @@ function Footer() {
     ...POLICY_LINKS.filter(([k]) => available.includes(k)),
     ...available.filter((k) => !known.has(k)).map((k): [string, string] => [k, POLICY_TITLES[k] ?? k.replace(/_/g, " ")]),
   ];
-  const link = "block py-1.5 text-ink-soft no-underline hover:text-green hover:underline";
-  const head = "m-0 pb-1.5 text-[15px] leading-[1.5] font-semibold text-ink";
+  const link = "block py-1.5 text-white/80 no-underline hover:text-white hover:underline";
+  const head = "m-0 pb-1.5 text-[15px] leading-[1.5] font-semibold text-white";
   const legal = [s?.gstin && `GSTIN ${s.gstin}.`, s?.drug_licence && `Drug licence ${s.drug_licence}.`, "Prices include GST."].filter(Boolean).join(" ");
   const pay = paymentMethodsText(config);
 
   return (
-    <footer className="gutter bg-tile pt-[52px] pb-7 text-[15px] leading-[1.5] text-ink-soft">
+    <footer className="gutter bg-green pt-[52px] pb-7 text-[15px] leading-[1.5] text-white/80 [&_:focus-visible]:outline-white">
       <div className="shell flex flex-col gap-9">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(150px,100%),1fr))] gap-x-10 gap-y-7">
           <div className="flex flex-col items-start gap-2.5">
-            <Link to="/" className="text-[23px] leading-none font-bold tracking-[-0.03em] text-green no-underline">
+            <Link to="/" className="text-[23px] leading-none font-bold tracking-[-0.03em] text-white no-underline">
               {s?.name}
             </Link>
             {(s?.address || s?.support_hours) && (
@@ -261,12 +261,12 @@ function Footer() {
               </p>
             )}
             {s?.phone && (
-              <a href={`tel:${s.phone}`} className="text-ink-soft no-underline hover:text-green hover:underline">
+              <a href={`tel:${s.phone}`} className="text-white/80 no-underline hover:text-white hover:underline">
                 {prettyPhone(s.phone)}
               </a>
             )}
             {s?.email && (
-              <a href={`mailto:${s.email}`} className="break-all text-ink-soft no-underline hover:text-green hover:underline">
+              <a href={`mailto:${s.email}`} className="break-all text-white/80 no-underline hover:text-white hover:underline">
                 {s.email}
               </a>
             )}
@@ -305,7 +305,7 @@ function Footer() {
             </nav>
           )}
         </div>
-        <div className="flex flex-wrap justify-between gap-x-7 gap-y-1.5 border-t border-rule-deep pt-[18px] text-[14px]">
+        <div className="flex flex-wrap justify-between gap-x-7 gap-y-1.5 border-t border-white/20 pt-[18px] text-[14px]">
           <p className="m-0">{legal}</p>
           {pay && <p className="m-0">{pay}</p>}
         </div>

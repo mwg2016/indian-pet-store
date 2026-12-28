@@ -163,7 +163,6 @@ export default function Dashboard() {
             </section>
           </div>
 
-          {d.storage && <StorageMeter storage={d.storage} />}
         </>
       )}
     </div>
@@ -272,26 +271,3 @@ function Attention({ approvals, attention, inventory, can }: { approvals: any[];
   );
 }
 
-/** D1 database size against the Free-plan limit (docs/DATA_BUDGET.md). */
-function StorageMeter({ storage }: { storage: { db_bytes: number; limit_bytes: number; pct: number; level: "ok" | "warning" | "critical" } }) {
-  const mb = (b: number) => (b >= 10e6 ? (b / 1e6).toFixed(0) : (b / 1e6).toFixed(1));
-  const bar = storage.level === "critical" ? "bg-red-text" : storage.level === "warning" ? "bg-red-bright" : "bg-green";
-  return (
-    <section className="card flex flex-col gap-2.5 px-[22px] py-[18px]">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span className="font-semibold">Database storage</span>
-        <span className="text-muted tabular-nums">
-          {storage.db_bytes ? `${mb(storage.db_bytes)} MB of ${mb(storage.limit_bytes)} MB (${storage.pct}%)` : "Size not reported by this environment"}
-        </span>
-      </div>
-      <div className="h-2.5 overflow-hidden rounded-full bg-mist" role="meter" aria-label="Database storage used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={storage.pct}>
-        <div className={`h-full rounded-full ${bar}`} style={{ width: `${Math.min(100, Math.max(storage.pct, storage.db_bytes ? 0.5 : 0))}%` }} />
-      </div>
-      {storage.level !== "ok" && (
-        <p className={`rounded-xl px-3.5 py-2.5 ${storage.level === "critical" ? "bg-peach text-[#8A2F1E]" : "bg-peach text-ink"}`} role="alert">
-          The Free plan allows {mb(storage.limit_bytes)} MB per database. Ask your developer to archive old records (see Data budget in the docs) before it fills up. New orders cannot be saved once it is full.
-        </p>
-      )}
-    </section>
-  );
-}

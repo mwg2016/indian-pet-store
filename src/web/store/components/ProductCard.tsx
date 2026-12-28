@@ -88,7 +88,7 @@ export function ProductCard({ p, eager = false }: { p: ProductSummary; eager?: b
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
 
-  const href = `/p/${p.slug}`;
+  const href = `/product/${p.slug}`;
   const out = !p.in_stock;
   const notOnline = NOT_ONLINE.includes(p.medicine_class ?? "");
   const needsRx = p.medicine_class === "prescription";

@@ -23,6 +23,7 @@
       "/webhooks/*",
       "/media/*",
       "/p/*",
+      "/product/*",
       "/sitemap.xml",
       "/robots.txt"
     ]

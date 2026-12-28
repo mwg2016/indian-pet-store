@@ -2,7 +2,7 @@
 
 > Generated from `src/worker/ops/index.ts` by `npm run docs:mcp`. Do not edit by hand.
 
-The MCP server at `/mcp` exposes **73 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
+The MCP server at `/mcp` exposes **76 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
 
 Tools marked **approval** never act on their own: they return a preview and an approval request that a person must approve in the admin panel (Approvals). This applies to refunds, campaign sends, customer merges, bulk archive and sensitive settings.
 
@@ -30,10 +30,10 @@ Which roles can use which tools (role ∩ all scopes granted):
 
 | Role | Tools available |
 |---|---|
-| owner | 73 of 73 |
-| admin | 73 of 73 |
-| operations | 57 of 73 |
-| marketing | 36 of 73 |
+| owner | 74 of 76 |
+| admin | 74 of 76 |
+| operations | 58 of 76 |
+| marketing | 36 of 76 |
 
 ## Catalog
 
@@ -112,6 +112,26 @@ Change a product's status: publish, unpublish (back to draft), archive or unarch
 |---|---|---|---|
 | `product_id` | integer | yes |  |
 | `action` | `archive` \| `unarchive` \| `publish` \| `unpublish` |  |  |
+
+### `delete_product` — Delete product
+
+Delete a product for good: its sizes, photos, stock batches and history. Refused for a product that is in any order (archive it instead). Owner and admin only.
+
+*write · destructive* · needs `catalog:delete` (scope: —)
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `product_id` | integer | yes |  |
+
+### `bulk_delete_products` — Bulk delete products
+
+Delete up to 50 products for good. Products that are in an order are kept and listed with the reason (archive those). Owner and admin only.
+
+*write · destructive* · needs `catalog:delete` (scope: —)
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `product_ids` | integer[] | yes |  |
 
 ### `duplicate_product` — Duplicate product
 
@@ -247,6 +267,17 @@ Batches/lots for a variant with expiry dates.
 | Argument | Type | Required | Notes |
 |---|---|---|---|
 | `variant_id` | integer | yes |  |
+
+### `update_product_image` — Set photo alt text
+
+Set a product photo's alt text (what screen readers read out; empty = the product name). Up to 200 characters.
+
+*write* · needs `catalog:write` (scope: `catalog.write`)
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `image_id` | integer | yes |  |
+| `alt` | string | yes |  |
 
 ## Customers
 
@@ -877,7 +908,7 @@ Queued, sent, delivered, read, failed, skipped, opt-outs and estimated spend.
 
 ### `get_storage_usage` — Database storage usage
 
-Database size (D1) against the plan's storage limit when one is configured (DB_STORAGE_LIMIT_MB; otherwise no percentage), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.
+Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.
 
 *read-only* · needs `reports:read` (scope: `reports.read`)
 

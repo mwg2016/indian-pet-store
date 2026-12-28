@@ -78,11 +78,11 @@ export function ReceiptLines({ quote, maxQty = MAX_LINE_QTY, locked = false, sta
     <ul className="m-0 flex list-none flex-col gap-5 p-0" aria-label="Items in your cart">
       {shown.map((l) => (
         <li key={l.variant_id} className="flex items-start gap-4">
-          <Link to={`/p/${l.product_slug}`} tabIndex={-1} aria-hidden className="box-border flex aspect-[72/88] w-[72px] flex-none items-center justify-center rounded-[4px] border border-line bg-white p-2">
+          <Link to={`/product/${l.product_slug}`} tabIndex={-1} aria-hidden className="box-border flex aspect-[72/88] w-[72px] flex-none items-center justify-center rounded-[4px] border border-line bg-white p-2">
             <LineThumb line={l} product={products[l.product_slug]} />
           </Link>
           <div className="min-w-0 flex-1 leading-[1.4]">
-            <Link to={`/p/${l.product_slug}`} className="text-[15px] font-medium text-ink no-underline hover:underline">
+            <Link to={`/product/${l.product_slug}`} className="text-[15px] font-medium text-ink no-underline hover:underline">
               {l.product_name}
             </Link>
             <div className="text-[14px] text-muted">{l.variant_title}</div>
@@ -206,5 +206,20 @@ export function CouponForm({ quote, pricedCoupon, locked = false }: { quote: Quo
         )}
       </span>
     </form>
+  );
+}
+
+/** Empty cart: a short note and a way back to the shop. */
+export function EmptyCart() {
+  return (
+    <div className="gutter flex flex-1 items-start justify-center pt-16 pb-20">
+      <div className="flex w-full max-w-[480px] flex-col items-center gap-4 rounded-[6px] bg-mist px-6 py-12 text-center">
+        <h1 className="m-0 text-[28px] leading-tight font-semibold">Your cart is empty</h1>
+        <p className="m-0 text-[15px] text-ink-soft">Find what your pet needs, then come back here to check out.</p>
+        <Link to="/shop" className="mt-1 inline-flex h-12 items-center rounded-[4px] bg-green px-8 text-[15px] font-semibold text-white no-underline hover:bg-green-deep">
+          Start shopping
+        </Link>
+      </div>
+    </div>
   );
 }

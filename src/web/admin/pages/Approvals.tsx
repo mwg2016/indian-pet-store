@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { adminApi, ApiError } from "../../lib/api";
 import { istDateTime, rupees } from "../../lib/format";
 import { useSession } from "../session";
-import { EmptyState, ErrorBanner, Modal, Notice, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../ui";
+import { EmptyState, ErrorBanner, Modal, Notice, PAGE_SIZE, PageHeader, Pagination, Spinner, StatusBadge, Tabs, useAsync } from "../ui";
 import { describeError, KeyValue, type Page, prettyJson } from "./_ops/common";
 
 const ACTION_LABEL: Record<string, string> = {
@@ -87,7 +87,7 @@ export default function Approvals() {
   const { can } = useSession();
   const [tab, setTab] = useState<"pending" | "all">("pending");
   const [page, setPage] = useState(1);
-  const list = useAsync(() => adminApi.op<Page<any>>("list_approvals", { status: tab === "pending" ? "pending" : undefined, page, limit: 20 }), [tab, page]);
+  const list = useAsync(() => adminApi.op<Page<any>>("list_approvals", { status: tab === "pending" ? "pending" : undefined, page, limit: PAGE_SIZE }), [tab, page]);
   const [decide, setDecide] = useState<{ a: any; decision: "approve" | "reject" } | null>(null);
   const [result, setResult] = useState<{ a: any; decision: string; data: any } | null>(null);
   const [error, setError] = useState<string | null>(null);

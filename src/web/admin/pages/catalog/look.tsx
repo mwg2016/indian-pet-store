@@ -54,17 +54,6 @@ export function ProductThumb(p: ArtInput & { px?: number }) {
   );
 }
 
-/** The large pack artwork on pink (product editor photo slot). */
-export function PackHero(p: ArtInput) {
-  const look = lookFor(p);
-  return (
-    <div className="flex aspect-square items-center justify-center rounded-[14px] bg-pink" role="img" aria-label={`Pack artwork for ${p.name || "this product"} (shown while there is no photo)`}>
-      <div className="w-[66%]">
-        <Pack {...look} brand={p.brand ?? ""} size={p.size ?? ""} />
-      </div>
-    </div>
-  );
-}
 
 /** Product kind (medicine class) in the design's words. */
 export const KIND: Record<string, { label: string; sub: string }> = {

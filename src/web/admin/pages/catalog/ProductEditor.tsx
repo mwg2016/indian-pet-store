@@ -9,7 +9,6 @@ import { ConfirmModal, describeError, isDirty, MEDICINE_CLASS_INFO, PET_TYPE_LAB
 import { CARD, H2, KIND, ROW, S } from "./look";
 import {
   BatchesCard,
-  EMPTY_VARIANT,
   fromRule,
   ImagesPanel,
   type PendingPhoto,
@@ -20,7 +19,6 @@ import {
   ruleProblem,
   toDraft,
   type VariantDraft,
-  VariantFields,
   variantErrors,
   variantPayload,
   VariantsPanel,
@@ -84,6 +82,9 @@ function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 120);
 }
 
+/** A product that isn't saved yet has no sizes on the server. */
+const NO_SIZES = { variants: [] } as unknown as Product;
+
 export default function ProductEditor() {
   const { id } = useParams();
   const isNew = !id;
@@ -102,14 +103,16 @@ export default function ProductEditor() {
   const [form, setForm] = useState<Form>(toForm(null));
   const [base, setBase] = useState<Form>(toForm(null)); // the details as saved
   const [slugTouched, setSlugTouched] = useState(false);
-  const [newVariants, setNewVariants] = useState<VariantDraft[]>([{ ...EMPTY_VARIANT }]); // a new product's sizes
+  const [newVariants, setNewVariants] = useState<VariantDraft[]>([]); // a new product's sizes, added in the sizes table
   const [photosAdded, setPhotosAdded] = useState<PendingPhoto[]>([]);
   const [photosRemoved, setPhotosRemoved] = useState<number[]>([]);
+  const [photoAlts, setPhotoAlts] = useState<Record<number, string>>({}); // unsaved alt text, by photo id
   const [variantEdits, setVariantEdits] = useState<Record<number, VariantDraft>>({});
   const [variantsAdded, setVariantsAdded] = useState<VariantDraft[]>([]);
   const [ruleEdits, setRuleEdits] = useState<Record<string, RuleForm>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [statusAction, setStatusAction] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [saving, setSaving] = useState(false);
   const { busy, run } = useRun();
   /** Pictures put in the description from the computer: blob address → file, uploaded on Save. */
@@ -165,9 +168,9 @@ export default function ProductEditor() {
     [],
   );
 
-  const detailsDirty = isDirty(base, form) || (isNew && isDirty([EMPTY_VARIANT], newVariants));
+  const detailsDirty = isDirty(base, form) || (isNew && newVariants.length > 0);
   const dirty =
-    detailsDirty || photosAdded.length > 0 || photosRemoved.length > 0 || Object.keys(variantEdits).length > 0 || variantsAdded.length > 0 || Object.keys(ruleEdits).length > 0;
+    detailsDirty || photosAdded.length > 0 || photosRemoved.length > 0 || Object.keys(photoAlts).length > 0 || Object.keys(variantEdits).length > 0 || variantsAdded.length > 0 || Object.keys(ruleEdits).length > 0;
   useUnsavedGuard(dirty && !saving);
 
   const editVariant = (vid: number, draft: VariantDraft | null) => {
@@ -196,9 +199,10 @@ export default function ProductEditor() {
   const discard = () => {
     for (const ph of photosAdded) URL.revokeObjectURL(ph.url);
     setForm(base);
-    setNewVariants([{ ...EMPTY_VARIANT }]);
+    setNewVariants([]);
     setPhotosAdded([]);
     setPhotosRemoved([]);
+    setPhotoAlts({});
     setVariantEdits({});
     setVariantsAdded([]);
     setRuleEdits({});
@@ -223,17 +227,20 @@ export default function ProductEditor() {
     if (p && !((p.variants ?? []) as any[]).some((v) => v.is_active)) return "Add at least one active variant (SKU and price) before publishing.";
     return null;
   }, [form.medicine_class, settings.data, regulatedApproved, p]);
+  // A new product is published as it is created. Only the medicine rules can stop that: then it is kept as a draft.
+  const newPublishBlock = isNew ? publishBlock : null;
 
   const nameError = form.name.trim().length > 0 && form.name.trim().length < 2 ? "At least 2 characters" : null;
   const slugError = form.slug && !/^[a-z0-9-]*$/.test(form.slug) ? "Lowercase letters, digits and hyphens only" : null;
 
-  const save = async () => {
+  const save = async (publish = false) => {
     setSaveError(null);
     if (form.name.trim().length < 2) return setSaveError("Enter a product name");
     if (slugError) return setSaveError(slugError);
     const ruleErrs = Object.entries(ruleEdits).filter(([, rf]) => rf.is_enabled && ruleProblem(rf));
     if (ruleErrs.length) return setSaveError(`Refill reminders: ${ruleProblem(ruleErrs[0][1])}`);
-    const filled = newVariants.filter((v) => v.sku || v.title || v.price_paise != null || v.mrp_paise != null);
+    const filled = newVariants;
+    if (isNew && publish && filled.length === 0) return setSaveError("Add at least one pack size with a price (Add a size under Pack sizes and stock), then press Publish.");
     if (isNew) {
       const errs = filled.flatMap((v, i) => variantErrors(v).map((e) => `Variant ${i + 1}: ${e}`));
       if (errs.length) return setSaveError(errs.join(" • "));
@@ -269,10 +276,18 @@ export default function ProductEditor() {
         await adminApi.op("remove_product_image", { image_id: imgId });
         setPhotosRemoved((ids) => ids.filter((x) => x !== imgId));
       }
+      for (const [imgId, alt] of Object.entries(photoAlts)) {
+        if (!photosRemoved.includes(Number(imgId))) await adminApi.op("update_product_image", { image_id: Number(imgId), alt });
+        setPhotoAlts((m) => {
+          const next = { ...m };
+          delete next[Number(imgId)];
+          return next;
+        });
+      }
       for (const ph of photosAdded) {
         const fd = new FormData();
         fd.append("file", ph.file);
-        fd.append("alt", form.name.trim());
+        fd.append("alt", ph.alt?.trim() || form.name.trim());
         await adminApi.upload(`/products/${id}/images`, fd);
         setPhotosAdded((xs) => xs.filter((x) => x.key !== ph.key));
         URL.revokeObjectURL(ph.url);
@@ -294,7 +309,17 @@ export default function ProductEditor() {
         });
         if (r?.note) notes.push(r.note);
       }
-      toast.success(isNew ? "Product created as draft" : "Saved");
+      // Published last, once the photos and description are in, so the store never shows it half done.
+      let published = false;
+      if (isNew && publish) {
+        try {
+          await adminApi.op("archive_product", { product_id: id, action: "publish" });
+          published = true;
+        } catch (e) {
+          setSaveError(`Saved as a draft, not published: ${describeError(e)}`);
+        }
+      }
+      toast.success(isNew ? (published ? "Published: the product is live in the store" : "Saved as a draft") : "Saved");
       for (const n of notes) toast.success(n);
     } catch (e) {
       setSaveError(`${describeError(e)}${id && !isNew ? " Anything saved before this is kept; press Save again for the rest." : ""}`);
@@ -308,6 +333,15 @@ export default function ProductEditor() {
   const duplicate = async () => {
     const r = await run(() => adminApi.op<any>("duplicate_product", { product_id: p!.id }), "Draft copy created");
     if (r?.id) navigate(`/admin/products/${r.id}`);
+  };
+
+  // Delete for good (owner and admin). The server refuses a product that is in an order: the message says to archive it.
+  const deleteProduct = async () => {
+    const r = await run(() => adminApi.op<{ deleted: number; photos_left_on_github: number }>("delete_product", { product_id: p!.id }));
+    setConfirmDelete(false);
+    if (!r) return;
+    toast.success(r.photos_left_on_github ? `Product deleted. ${r.photos_left_on_github} photo file(s) stay on GitHub, unused.` : "Product deleted");
+    navigate("/admin/products");
   };
 
   const changeStatus = async (action: string) => {
@@ -328,20 +362,10 @@ export default function ProductEditor() {
         <ErrorBanner error={prod.error} onRetry={prod.reload} />
       </div>
     );
-  // Also covers the first render after "Create draft" navigates here, before the load has started.
+  // Also covers the first render after a new product is saved and the page moves to it, before the load has started.
   if (!isNew && !p) return <Spinner label="Loading product…" />;
 
   const descSnippet = richTextToPlain(form.description).replace(/\s+/g, " ").trim().slice(0, 158);
-  const variants = ((p?.variants ?? []) as any[]).filter((v) => v.is_active);
-  const cheapest = variants.length ? variants.reduce((a, b) => (b.price_paise < a.price_paise ? b : a)) : null;
-  const art = {
-    id: p?.id,
-    name: form.name || "New product",
-    brand: form.brand,
-    category: (cats.data ?? []).find((c) => String(c.id) === form.category_id)?.name ?? null,
-    pet: form.pet_type,
-    size: cheapest?.title ?? (isNew ? newVariants[0]?.title || null : null),
-  };
   const STATUS_TEXT: Record<string, [string, string, string]> = {
     published: ["Published", "#DCEBE2", "Live in store"],
     draft: ["Draft", "#DFE3DF", "Draft, hidden from the store"],
@@ -349,8 +373,16 @@ export default function ProductEditor() {
   };
   const st = p ? STATUS_TEXT[p.status] ?? [p.status, "#DFE3DF", p.status] : null;
 
+  // Unsaved edits: the header (Discard / Save) stays pinned to the top while scrolling. Only position, colour and
+  // shadow change, so nothing moves when the first edit is made.
+  const pinned = writable && dirty;
   return (
     <div>
+      <div
+        className={`-mx-[clamp(16px,2.6vw,36px)] -mt-3 mb-2 border-b px-[clamp(16px,2.6vw,36px)] pt-3 [&>div]:mb-3 ${
+          pinned ? "sticky top-14 z-20 border-line bg-mist shadow-[0_10px_18px_-16px_rgba(0,0,0,0.45)] min-[848px]:top-0" : "border-transparent"
+        }`}
+      >
       <PageHeader
         back={<Link to="/admin/products">Back to products</Link>}
         title={
@@ -363,20 +395,30 @@ export default function ProductEditor() {
           <>
             {!isNew && writable && <button type="button" className="btn-secondary" disabled={busy || saving || dirty} title={dirty ? "Save or discard your changes first" : undefined} onClick={duplicate}>Duplicate</button>}
             {!isNew && p!.status === "published" && (
-              <a className="btn-secondary" href={`/p/${p!.slug}`} target="_blank" rel="noreferrer">Preview<span className="sr-only"> in the store (opens a new tab)</span></a>
+              <a className="btn-secondary" href={`/product/${p!.slug}`} target="_blank" rel="noreferrer">Preview<span className="sr-only"> in the store (opens a new tab)</span></a>
             )}
             {writable && (
               <>
+                <span role="status" aria-live="polite" className="self-center font-semibold empty:hidden">
+                  {dirty ? (isNew ? "New product, not saved yet" : "Unsaved changes") : ""}
+                </span>
                 {dirty && !saving && <button type="button" className="btn-secondary" onClick={discard}>Discard</button>}
-                <button type="button" className="btn-primary" disabled={saving || !dirty} onClick={save}>{saving ? "Saving…" : isNew ? "Create draft" : dirty ? "Save changes" : "Saved"}</button>
+                <button type="button" className="btn-primary" disabled={saving || !dirty} onClick={() => save(isNew)}>
+                  {saving ? (isNew ? "Publishing…" : "Saving…") : isNew ? "Publish" : dirty ? "Save changes" : "Saved"}
+                </button>
               </>
             )}
           </>
         }
       />
+      </div>
       {saveError && <ErrorBanner error={new Error(saveError)} />}
       {!writable && <Notice tone="info">You can view this product but your role cannot edit the catalog.</Notice>}
-      {isNew && <p className={`${S} -mt-3 mb-5`}>Products are created as drafts. Publish when photos, pack sizes and prices are ready.</p>}
+      {isNew && (
+        <p className={`${S} -mt-3 mb-5`}>
+          {newPublishBlock ? <>This kind of product can’t go live yet: {newPublishBlock} Publish saves it hidden from the store until then.</> : "Publish puts the product in the store straight away, with its photos, pack sizes and prices."}
+        </p>
+      )}
 
       <div className="flex flex-wrap items-start gap-5">
         <div className="flex min-w-0 flex-[3_1_560px] flex-col gap-5">
@@ -438,8 +480,19 @@ export default function ProductEditor() {
             images={(p?.images ?? []) as any[]}
             removed={photosRemoved}
             added={photosAdded}
+            alts={photoAlts}
+            productName={form.name.trim()}
             writable={writable}
-            art={art}
+            onAlt={(imgId, alt) => {
+              const saved = (((p?.images ?? []) as any[]).find((im) => im.id === imgId)?.alt ?? "") as string;
+              setPhotoAlts((m) => {
+                const next = { ...m };
+                if (alt.trim() === saved.trim()) delete next[imgId];
+                else next[imgId] = alt;
+                return next;
+              });
+            }}
+            onAddedAlt={(key, alt) => setPhotosAdded((xs) => xs.map((x) => (x.key === key ? { ...x, alt } : x)))}
             onAdd={(list) => setPhotosAdded((xs) => [...xs, ...list])}
             onToggleRemove={(imgId) => setPhotosRemoved((ids) => (ids.includes(imgId) ? ids.filter((x) => x !== imgId) : [...ids, imgId]))}
             onDiscard={(key) =>
@@ -452,24 +505,8 @@ export default function ProductEditor() {
           />
 
           {isNew ? (
-            <section className={CARD}>
-              <div className={ROW}>
-                <h2 className={H2}>Pack sizes and stock</h2>
-                <button type="button" className="btn-secondary" onClick={() => setNewVariants((xs) => [...xs, { ...EMPTY_VARIANT }])}>Add a size</button>
-              </div>
-              <p className={S}>Add each pack size as its own SKU. You can add more after saving.</p>
-              {newVariants.map((v, i) => (
-                <div key={i} className="flex flex-col gap-3 rounded-[14px] bg-mist px-[18px] py-4">
-                  {newVariants.length > 1 && (
-                    <div className={ROW}>
-                      <strong className="font-semibold">Size {i + 1}</strong>
-                      <button type="button" className="min-h-11 font-semibold text-red-deep underline underline-offset-4" onClick={() => setNewVariants((xs) => xs.filter((_, j) => j !== i))}>Remove</button>
-                    </div>
-                  )}
-                  <VariantFields value={v} mode="create" onChange={(d) => setNewVariants((xs) => xs.map((x, j) => (j === i ? d : x)))} />
-                </div>
-              ))}
-            </section>
+            // Same sizes table as a saved product: add as many sizes as needed; they are created with the product.
+            <VariantsPanel product={NO_SIZES} edits={{}} added={newVariants} writable={writable} onEdit={() => undefined} onAdded={setNewVariants} onStockChanged={() => undefined} />
           ) : (
             <>
               <VariantsPanel product={p!} edits={variantEdits} added={variantsAdded} writable={writable} onEdit={editVariant} onAdded={setVariantsAdded} onStockChanged={prod.reload} />
@@ -486,7 +523,7 @@ export default function ProductEditor() {
               <Field label="URL slug" error={slugError} hint="Changing it breaks old links to this product.">
                 {(id) => (
                   <div className="flex items-center gap-1.5">
-                    <span className="text-muted">/p/</span>
+                    <span className="text-muted">/product/</span>
                     <input
                       id={id}
                       className="input"
@@ -502,7 +539,7 @@ export default function ProductEditor() {
               </Field>
             </fieldset>
             <div className="rounded-[14px] bg-mist px-[18px] py-3.5" aria-label="Search result preview">
-              <p className="truncate text-[15px] text-green">{window.location.host}/p/{form.slug || slugify(form.name) || "…"}</p>
+              <p className="truncate text-[15px] text-green">{window.location.host}/product/{form.slug || slugify(form.name) || "…"}</p>
               <p className="truncate text-lg font-semibold text-plum">{form.name || "Product name"}{form.brand ? ` | ${form.brand}` : ""}</p>
               <p className={`${S} line-clamp-2`}>{descSnippet || "Add a description to improve how this product appears in search results."}</p>
             </div>
@@ -526,6 +563,17 @@ export default function ProductEditor() {
                   {p!.status === "published" && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatusAction("unpublish")}>Unpublish</button>}
                   {p!.status === "archived" && <button type="button" className="btn-secondary" disabled={busy} onClick={() => setStatusAction("unarchive")}>Unarchive</button>}
                   {p!.status !== "archived" && <button type="button" className="min-h-11 px-1 font-semibold text-red-deep underline underline-offset-4" disabled={busy} onClick={() => setStatusAction("archive")}>Archive</button>}
+                  {can("catalog:delete") && (
+                    <button
+                      type="button"
+                      className="min-h-11 px-1 font-semibold text-red-deep underline underline-offset-4"
+                      disabled={busy || dirty}
+                      title={dirty ? "Save or discard your changes first" : undefined}
+                      onClick={() => setConfirmDelete(true)}
+                    >
+                      Delete
+                    </button>
+                  )}
                 </div>
               )}
             </section>
@@ -563,7 +611,7 @@ export default function ProductEditor() {
           {isNew ? (
             <section className={CARD}>
               <h2 className={H2}>Refill reminders</h2>
-              <span className={S}>Create the draft first, then set how long a pack lasts and when customers get a WhatsApp reminder.</span>
+              <span className={S}>Save the product first, then set how long a pack lasts and when customers get a WhatsApp reminder.</span>
             </section>
           ) : (
             <ReminderRulesPanel product={p!} edits={ruleEdits} writable={writable} onChange={editRule} />
@@ -571,15 +619,20 @@ export default function ProductEditor() {
         </div>
       </div>
 
-      {writable && dirty && (
-        <div role="region" aria-label="Unsaved changes" className="sticky bottom-3 z-20 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-[14px] border-2 border-ink bg-white px-4 py-3 shadow-[0_6px_24px_rgba(0,0,0,0.12)]">
-          <strong className="font-semibold">{isNew ? "New product, not saved yet" : "Unsaved changes"}</strong>
-          <div className="flex gap-2.5">
-            {!saving && <button type="button" className="btn-secondary" onClick={discard}>Discard</button>}
-            <button type="button" className="btn-primary" disabled={saving} onClick={save}>{saving ? "Saving…" : isNew ? "Create draft" : "Save changes"}</button>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={confirmDelete}
+        onClose={() => setConfirmDelete(false)}
+        title="Delete product?"
+        confirmLabel="Delete permanently"
+        danger
+        busy={busy}
+        onConfirm={deleteProduct}
+      >
+        <p>
+          <strong>{p?.name}</strong> will be deleted for good, with its photos, stock and stock history. This can’t be undone.
+        </p>
+        <p className="mt-2">A product that is already in an order can’t be deleted, because orders and invoices need it. Archive it instead to hide it from the store.</p>
+      </ConfirmModal>
 
       <ConfirmModal
         open={!!statusAction}

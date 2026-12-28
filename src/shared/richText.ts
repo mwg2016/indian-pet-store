@@ -23,7 +23,7 @@ const LINK_HREF = /^(?:https?:\/\/|mailto:|tel:|\/(?!\/)|#)/i;
 
 const TAGS: Record<string, string[]> = {
   p: ["style"], br: [], hr: [], div: ["style", "data-youtube-video"], span: ["style"],
-  h2: ["style"], h3: ["style"], h4: ["style"],
+  h1: ["style"], h2: ["style"], h3: ["style"], h4: ["style"], h5: ["style"], h6: ["style"],
   strong: [], b: [], em: [], i: [], u: [], s: [], sub: [], sup: [], code: [], pre: [], blockquote: ["style"],
   ul: [], ol: ["start"], li: ["style"],
   a: ["href", "title", "target"],
@@ -39,7 +39,6 @@ const CSS = {
   width: SIZE,
   "min-width": SIZE,
 };
-const RENAME: Record<string, string> = { h1: "h2", h5: "h4", h6: "h4" };
 
 function srcOf(html: string): string {
   const m = /\bsrc\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(html);
@@ -54,7 +53,6 @@ const filter = new FilterXSS({
   css: { whiteList: CSS },
   onTag(tag, html, options) {
     const t = tag.toLowerCase();
-    if (RENAME[t]) return options.isClosing ? `</${RENAME[t]}>` : `<${RENAME[t]}>`;
     // A frame or image whose address is not allowed is dropped whole, not left behind empty.
     if (!options.isClosing && t === "iframe" && !YOUTUBE.test(srcOf(html))) return "";
     if (!options.isClosing && t === "img" && !IMAGE_SRC.test(srcOf(html))) return "";

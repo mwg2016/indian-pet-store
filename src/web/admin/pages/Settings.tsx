@@ -196,7 +196,7 @@ function GroupForm({ group, values, onSaved }: { group: (typeof GROUPS)[number];
 
 function FieldInput({ f, value, onChange, disabled, showLock, changed }: { f: FieldDef; value: any; onChange: (v: unknown) => void; disabled: boolean; showLock: boolean; changed: boolean }) {
   const label = (
-    <span className="flex flex-wrap items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
       {f.label}
       {showLock && <LockBadge />}
       {changed && <span className="badge bg-sky-100 text-sky-800">Edited</span>}

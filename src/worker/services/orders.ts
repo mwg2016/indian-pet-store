@@ -6,6 +6,7 @@ import { jpath, variantStockStmt } from "../lib/variants";
 import { AppError, blocked, conflict, invalid, notFound } from "../lib/errors";
 import { maskPhone, normalizePhone } from "../lib/phone";
 import { addMinutes, nowIso } from "../lib/time";
+import { addressLineProblem } from "../../shared/address";
 import { AddressInput, findOrCreateCustomer, recordConsent } from "./customers";
 import { orderLink, orderNotificationStmts } from "./messaging";
 import { buildQuote, CartItem, type Quote } from "./pricing";
@@ -262,6 +263,10 @@ export async function checkout(ctx: Ctx, input: z.infer<typeof CheckoutInput>) {
   const phone = normalizePhone(input.customer.phone);
   if (!phone) throw invalid("Enter a valid 10-digit Indian mobile number");
   if (input.fulfillment === "delivery" && !input.address) throw invalid("Delivery address is required");
+  if (input.fulfillment === "delivery" && input.address) {
+    const problem = addressLineProblem(input.address.line1, input.address.pincode);
+    if (problem) throw invalid(`Check the delivery address. ${problem}`);
+  }
 
   // Idempotent retry of the same submission returns the same order.
   const prior = await first<any>(ctx.db, "SELECT * FROM orders WHERE idempotency_key = ?", input.idempotency_key);

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { adminApi } from "../../../lib/api";
 import { rupees } from "../../../lib/format";
+import { Icon } from "../../icons";
 import { useSession } from "../../session";
-import { ErrorBanner, Modal, Notice, PageHeader, Pagination, Spinner, useAsync, useToast } from "../../ui";
+import { ErrorBanner, Modal, Notice, PAGE_SIZE, PageHeader, Pagination, Spinner, useAsync, useToast } from "../../ui";
 import { describeError, MEDICINE_CLASS_INFO, type Page, PET_TYPE_LABEL, useDebounced, useRun, useUrlFilters } from "../_ops/common";
 import { brandedName, CARD, F, FI, KIND_SHORT, ProductThumb, ROW, S, StatusChip, TabButtons, TABLE, TD, TH, TR, TRH } from "./look";
 
@@ -42,6 +43,17 @@ async function loadSummary() {
   return { items: out, capped };
 }
 
+/** Every product matching the filters (for the tabs the server cannot filter: Low stock, Blocked). Stops at 1,000. */
+async function loadMatching(input: Record<string, unknown>): Promise<Page<Row>> {
+  const out: Row[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = await adminApi.op<Page<Row>>("list_products", { ...input, page, limit: 100 });
+    out.push(...r.items);
+    if (!r.has_more) break;
+  }
+  return { items: out, page: 1, limit: out.length, has_more: false } as Page<Row>;
+}
+
 export default function ProductsList() {
   const { can } = useSession();
   const navigate = useNavigate();
@@ -66,38 +78,20 @@ export default function ProductsList() {
     pet_type: f.pet_type || undefined,
     in_stock: f.stock === "in" ? true : f.stock === "out" ? false : undefined,
     sort: f.sort || "newest",
-    page,
-    // "Low stock" and "Blocked" have no server filter: fetch a bigger page and narrow it here.
-    limit: clientTab ? 100 : 25,
+    // "Low stock" and "Blocked" have no server filter: fetch every match once, narrow and page it here.
+    ...(clientTab ? {} : { page, limit: PAGE_SIZE }),
   };
   const key = JSON.stringify(input);
-  const list = useAsync(() => adminApi.op<Page<Row>>("list_products", input), [key]);
+  const list = useAsync(() => (clientTab ? loadMatching(input) : adminApi.op<Page<Row>>("list_products", input)), [key]);
   const [rev, setRev] = useState(0);
   const summary = useAsync(loadSummary, [rev]);
   const low = useAsync(() => adminApi.op<{ items: any[] }>("get_low_stock", { limit: 500 }), [rev]);
   const settings = useAsync(() => (can("settings:read") ? adminApi.op<any>("get_store_settings", {}).catch(() => null) : Promise.resolve(null)), []);
   const cats = useAsync(() => adminApi.op<any[]>("list_categories", { include_inactive: true }), []);
 
-  // Pack sizes, SKUs, MRP and alert levels are only in the product detail, so fetch it per row.
+  // Pack sizes, SKUs, MRP and alert levels are only in the product detail: fetched per row shown (effect below).
   const details = useRef(new Map<number, { stamp: string; data: any }>());
   const [, bump] = useState(0);
-  useEffect(() => {
-    let live = true;
-    for (const p of list.data?.items ?? []) {
-      const stamp = `${p.updated_at}:${p.available_qty}:${p.variant_count}`;
-      if (details.current.get(p.id)?.stamp === stamp) continue;
-      adminApi
-        .op<any>("get_product", { id: p.id })
-        .then((d) => {
-          details.current.set(p.id, { stamp, data: d });
-          if (live) bump((n) => n + 1);
-        })
-        .catch(() => undefined);
-    }
-    return () => {
-      live = false;
-    };
-  }, [list.data]);
 
   const approved = settings.data ? !!settings.data.compliance?.regulated_sales_approved : null;
   const blockedWhy = (p: Pick<Row, "medicine_class">): "class" | "restricted" | "approval" | null =>
@@ -119,10 +113,35 @@ export default function ProductsList() {
     { value: "archived", label: "Archived", n: count((p) => p.status === "archived") },
   ];
 
-  const rows = (list.data?.items ?? []).filter((p) => (tab === "low" ? lowIds.has(p.id) : tab === "blocked" ? p.status !== "archived" && !!blockedWhy(p) : true));
+  const matching = (list.data?.items ?? []).filter((p) => (tab === "low" ? lowIds.has(p.id) : tab === "blocked" ? p.status !== "archived" && !!blockedWhy(p) : true));
+  // The server pages the other tabs; Low stock and Blocked are paged here, PAGE_SIZE rows each.
+  const clientPages = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  const shownPage = clientTab ? Math.min(page, clientPages) : page;
+  const rows = clientTab ? matching.slice((shownPage - 1) * PAGE_SIZE, shownPage * PAGE_SIZE) : matching;
+  const hasMore = clientTab ? shownPage < clientPages : !!list.data?.has_more;
+
+  const rowsStamp = rows.map((p) => `${p.id}:${p.updated_at}:${p.available_qty}:${p.variant_count}`).join(",");
+  useEffect(() => {
+    let live = true;
+    for (const p of rows) {
+      const stamp = `${p.updated_at}:${p.available_qty}:${p.variant_count}`;
+      if (details.current.get(p.id)?.stamp === stamp) continue;
+      adminApi
+        .op<any>("get_product", { id: p.id })
+        .then((d) => {
+          details.current.set(p.id, { stamp, data: d });
+          if (live) bump((n) => n + 1);
+        })
+        .catch(() => undefined);
+    }
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rowsStamp]);
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  useEffect(() => setSelected(new Set()), [key]);
+  useEffect(() => setSelected(new Set()), [key, shownPage]);
   const [archiveOne, setArchiveOne] = useState<any>(null);
   const [bulk, setBulk] = useState<{ stage: "confirm" | "preview" | "done"; preview?: any; result?: any } | null>(null);
   const { busy, run } = useRun();
@@ -130,6 +149,7 @@ export default function ProductsList() {
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
   const selectedOne = selected.size === 1 ? rows.find((r) => selected.has(r.id)) ?? null : null;
   const writable = can("catalog:write");
+  const canDelete = can("catalog:delete");
   const reloadAll = () => {
     void list.reload();
     setRev((n) => n + 1);
@@ -147,6 +167,22 @@ export default function ProductsList() {
     if (r.failed.length) setStatusResult(r);
     else if (r.changed) toast.success(`${action === "publish" ? "Published" : "Moved to draft"}: ${n(r.changed)}`);
     else toast.success(action === "publish" ? "Already live" : "Already drafts");
+    setSelected(new Set());
+    reloadAll();
+  };
+
+  // Delete for good (owner and admin). Products that are in an order are kept by the server, with the reason.
+  type DeleteResult = { deleted: number[]; kept: { id: number; name: string; reason: string }[]; photos_left_on_github: number };
+  const [toDelete, setToDelete] = useState<Row[] | null>(null);
+  const [deleteResult, setDeleteResult] = useState<DeleteResult | null>(null);
+  const deleteSelected = async () => {
+    const ids = (toDelete ?? []).map((p) => p.id);
+    const r = await run(() => adminApi.op<DeleteResult>("bulk_delete_products", { product_ids: ids }));
+    setToDelete(null);
+    if (!r) return;
+    for (const id of r.deleted) details.current.delete(id);
+    if (r.kept.length || r.photos_left_on_github) setDeleteResult(r);
+    else toast.success(r.deleted.length === 1 ? "Product deleted" : `Deleted ${r.deleted.length} products`);
     setSelected(new Set());
     reloadAll();
   };
@@ -214,6 +250,7 @@ export default function ProductsList() {
               <input className={FI} type="search" aria-label="Search products" placeholder="Search by name or SKU" value={search} onChange={(e) => setSearch(e.target.value)} />
             </label>
             <button type="button" className="btn-secondary" aria-expanded={moreOpen} aria-controls="product-filters" onClick={() => setMoreOpen((x) => !x)}>
+              <Icon name="filter" size={18} />
               More filters{extraFilters ? ` (${extraFilters})` : ""}
             </button>
           </div>
@@ -286,6 +323,11 @@ export default function ProductsList() {
               ) : (
                 <button type="button" className="btn-danger" onClick={() => { setBulkError(null); setBulk({ stage: "confirm" }); }}>Archive selected</button>
               )}
+              {canDelete && (
+                <button type="button" className="min-h-11 px-1 font-semibold text-red-deep underline underline-offset-4" disabled={busy} onClick={() => setToDelete(selectedRows)}>
+                  {selectedOne ? "Delete" : "Delete selected"}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -338,7 +380,7 @@ export default function ProductsList() {
             </table>
           </div>
         )}
-        <Pagination page={page} hasMore={!!list.data?.has_more} onPage={(n) => set({ page: n })} />
+        <Pagination page={shownPage} hasMore={hasMore} pages={clientTab ? clientPages : undefined} onPage={(n) => set({ page: n })} />
       </section>
 
       <Modal
@@ -368,6 +410,70 @@ export default function ProductsList() {
         <p>
           <strong>{archiveOne?.name}</strong> will be hidden from the store. Past orders keep their snapshot. You can unarchive it later.
         </p>
+      </Modal>
+
+      <Modal
+        open={!!toDelete}
+        onClose={() => setToDelete(null)}
+        title={toDelete?.length === 1 ? "Delete product?" : `Delete ${toDelete?.length ?? 0} products?`}
+        footer={
+          <>
+            <button className="btn-secondary" onClick={() => setToDelete(null)} disabled={busy}>Cancel</button>
+            <button className="btn-danger" disabled={busy} onClick={deleteSelected}>
+              {busy ? "Deleting…" : toDelete?.length === 1 ? "Delete permanently" : `Delete ${toDelete?.length ?? 0} products permanently`}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          {toDelete?.length === 1 ? (
+            <p>
+              <strong>{toDelete[0].name}</strong> will be deleted for good, with its photos, stock and stock history. This can’t be undone.
+            </p>
+          ) : (
+            <>
+              <p>These products will be deleted for good, with their photos, stock and stock history. This can’t be undone.</p>
+              <ul className="max-h-60 list-disc space-y-0.5 overflow-y-auto pl-5">
+                {(toDelete ?? []).map((p) => <li key={p.id}>{p.name}</li>)}
+              </ul>
+            </>
+          )}
+          <p className={S}>A product that is already in an order can’t be deleted, because orders and invoices need it: it is kept, and you can archive it instead. To only hide a product from the store, use Archive.</p>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!deleteResult}
+        onClose={() => setDeleteResult(null)}
+        title="Delete products"
+        footer={<button className="btn-primary" onClick={() => setDeleteResult(null)}>Done</button>}
+      >
+        {deleteResult && (
+          <div className="flex flex-col gap-3">
+            {deleteResult.deleted.length > 0 && (
+              <Notice tone="success">Deleted {deleteResult.deleted.length} product{deleteResult.deleted.length === 1 ? "" : "s"}.</Notice>
+            )}
+            {deleteResult.kept.length > 0 && (
+              <>
+                <p>
+                  {deleteResult.kept.length} product{deleteResult.kept.length === 1 ? " was" : "s were"} not deleted:
+                </p>
+                <ul className="max-h-60 list-disc space-y-1 overflow-y-auto pl-5">
+                  {deleteResult.kept.map((x) => (
+                    <li key={x.id}>
+                      <Link to={`/admin/products/${x.id}`} className="font-semibold underline">{x.name}</Link> <span className={S}>{x.reason}</span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            {deleteResult.photos_left_on_github > 0 && (
+              <p className={S}>
+                {deleteResult.photos_left_on_github} photo file{deleteResult.photos_left_on_github === 1 ? "" : "s"} could not be removed from the GitHub images repository. Nothing in the store uses {deleteResult.photos_left_on_github === 1 ? "it" : "them"} any more.
+              </p>
+            )}
+          </div>
+        )}
       </Modal>
 
       <Modal
