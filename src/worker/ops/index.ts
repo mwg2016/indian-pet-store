@@ -176,6 +176,12 @@ export const OPS = {
     input: id("variant_id"),
     run: (ctx, i) => inventory.listBatches(ctx, i.variant_id),
   }),
+  commit_product_photos: op({
+    title: "Add uploaded photos", domain: "catalog", write: true, mcp: false,
+    description: "Add a product's uploaded photos and description pictures to the images repository in one commit, and the photos to the product.",
+    input: catalog.ProductFilesInput,
+    run: (ctx, i) => catalog.commitProductFiles(ctx, i),
+  }),
   update_product_image: op({
     title: "Set photo alt text", domain: "catalog", write: true,
     description: "Set a product photo's alt text (what screen readers read out; empty = the product name). Up to 200 characters.",

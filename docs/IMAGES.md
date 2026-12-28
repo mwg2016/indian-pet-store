@@ -47,13 +47,17 @@ So a prescription is **encrypted before it leaves the Worker** (`src/worker/serv
 
 ## How an upload works
 
-1. Admin → product → add photo → **Save**. The browser compresses the photo (WebP, usually 60–150 KB) and sends it
-   to the Worker (`POST /api/admin/products/:id/images`, max 1.5 MB).
-2. The Worker commits the file to the repository with GitHub's Contents API (`src/worker/lib/github.ts`), at
-   `products/<product id>/<time>-<random>.<ext>`. Names are never reused, so a link never shows a different picture.
-3. The Worker adds the photo to `products.images`:
-   `{ id, url: "6345/my1mb7ts-ega3gt.webp", alt, github_sha, sort_order, created_at }`. The file's place in the repository
-   is `products/` + `url`. If saving fails, the uploaded file is deleted again.
+1. Admin → product → add photos (and pictures in the description) → **Save**. The browser compresses each photo
+   (WebP, usually 60–150 KB) and sends them one by one to the Worker (`POST /api/admin/products/:id/photo-files`,
+   max 1.5 MB each; the page shows "Uploading 2 of 5…"). Each is stored on GitHub as a blob
+   (`src/worker/lib/github.ts`, Git Data API): the repository does not change yet. Names are
+   `products/<product id>/<time>-<random>.<ext>` (description pictures `d-<time>-<random>.<ext>`), never reused,
+   so a link never shows a different picture.
+2. The browser then calls `commit_product_photos` once with all of them: the Worker adds every file in **one
+   commit**, and the photos to `products.images` in one database batch:
+   `{ id, url: "6345/my1mb7ts-ega3gt.webp", alt, github_sha, sort_order, created_at }`. The file's place in the
+   repository is `products/` + `url`. If saving fails, one more commit takes the files out again.
+3. The new photo tiles stay on the page until then, and are swapped for the saved photos together.
 4. **Remove photo** deletes the entry first, then the file on GitHub (using `github_sha`). If the GitHub delete fails,
    an unused file stays in the repository; nothing breaks.
 

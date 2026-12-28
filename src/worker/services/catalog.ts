@@ -4,9 +4,9 @@ import { all, assert, audit, auditStmt, batch, type Ctx, first, paging, pageResu
 import { AppError, blocked, conflict, invalid, notFound } from "../lib/errors";
 import { istDate, nowIso } from "../lib/time";
 import { deleteFileStmt } from "../lib/files";
-import { deleteGithubFile, githubConfig, putGithubFile } from "../lib/github";
+import { commitGithubFiles, deleteGithubFile, githubConfig } from "../lib/github";
 import { cleanDescription, DESCRIPTION_MAX } from "../../shared/richText";
-import { expandPhotoLinks, isPhotoKey, photoKey, photoRepoPath, photoUrl, shortenPhotoLinks } from "../../shared/photos";
+import { expandPhotoLinks, isPhotoKey, PHOTO_REPO, photoKey, photoRepoPath, photoUrl, shortenPhotoLinks } from "../../shared/photos";
 import { getSettings } from "./settings";
 import type { Db, DbStatement } from "../lib/db";
 import { findVariant, HOLDS_ITEM, holdsSku, ID_SPAN, itemPatchStmt, jf, jsonEach, jsonLength, LAST_VARIANT_ID, NEXT_ID, parseImages, parseVariants, PRODUCT_OF, variantAppendStmt, variantEach, variantPatchStmt, vf } from "../lib/variants";
@@ -461,39 +461,64 @@ async function productImages(db: Db, productId: number) {
   return parseImages(row?.images).map(({ id, url, alt, sort_order }) => ({ id, url: photoUrl(url), alt, sort_order }));
 }
 
+/** Most files one save may commit together (the admin sends more in further groups). */
+export const PHOTO_COMMIT_MAX = 20;
+export const ProductFilesInput = z.object({
+  product_id: z.number().int().positive(),
+  files: z
+    .array(z.object({ path: z.string().max(200), sha: z.string().regex(/^[0-9a-f]{40}$/), alt: z.string().max(300).optional().nullable() }))
+    .min(1)
+    .max(PHOTO_COMMIT_MAX),
+});
+
 /**
- * Uploads the photo to GitHub first, then adds its link to products.images. If saving the link fails,
- * the uploaded file is deleted again (best effort; a leftover file in the repository is harmless).
+ * Adds a product's new photos and description pictures to the images repository in ONE commit (their contents
+ * were sent before as blobs, one request each: routes/admin.ts /products/:id/photo-files), then the photos to
+ * products.images in one batch. Description pictures (d-… names) are not gallery photos: the description holds
+ * their links. Only names the upload route gives, inside this product's folder, are accepted.
+ * Returns the product's photos and each file's public link.
  */
-export async function addProductImage(ctx: Ctx, productId: number, file: { key: string; data: Uint8Array; contentType: string }, alt?: string) {
+export async function commitProductFiles(ctx: Ctx, input: z.infer<typeof ProductFilesInput>) {
   requirePerm(ctx, "catalog:write");
+  const { product_id: productId, files } = input;
   assert(await first(ctx.db, "SELECT 1 FROM products WHERE id = ?", productId), notFound("Product"));
-  const gh = await putGithubFile(ctx.env, file.key, file.data, `Add photo for product ${productId}`);
+  const name = new RegExp(`^${PHOTO_REPO.folder}/${productId}/(d-)?[0-9a-z]+-[0-9a-z]{6}\\.(?:jpg|png|webp|avif)$`);
+  for (const f of files) if (!name.test(f.path)) throw invalid("That photo does not belong to this product; upload it again");
+  if (new Set(files.map((f) => f.path)).size !== files.length) throw invalid("The same photo was sent twice");
+  const photos = files.filter((f) => !f.path.slice(f.path.lastIndexOf("/") + 1).startsWith("d-"));
+  const pictures = files.filter((f) => !photos.includes(f));
+  const n = files.length;
+  await commitGithubFiles(ctx.env, files.map((f) => ({ path: f.path, sha: f.sha })), `Add ${n} ${n === 1 ? "picture" : "pictures"} for product ${productId}`);
+  const keyOf = (path: string) => path.slice(PHOTO_REPO.folder.length + 1); // stored short: "<id>/<name>"
   const now = nowIso();
   try {
     await batch(ctx.db, [
-      stmt(
-        ctx.db,
-        pick(ctx.db,
-          `UPDATE products SET images = json_insert(images, '$[#]', json_object(
-           'id', ${NEXT_ID(ctx.db, "images")}, 'url', ?, 'alt', ?, 'label', NULL, 'file_key', NULL,
-           'github_sha', ?,
-           'sort_order', COALESCE((SELECT MAX(json_extract(value, '$.sort_order')) FROM json_each(products.images)), 0) + 1,
-           'created_at', ?)) WHERE id = ?`,
-          `UPDATE products SET images = images || jsonb_build_array(jsonb_build_object(
-           'id', ${NEXT_ID(ctx.db, "images")}, 'url', CAST(? AS TEXT), 'alt', CAST(? AS TEXT), 'label', NULL::text, 'file_key', NULL::text,
-           'github_sha', CAST(? AS TEXT),
-           'sort_order', COALESCE((SELECT MAX((x.value->>'sort_order')::bigint) FROM jsonb_array_elements(products.images) AS x(value)), 0) + 1,
-           'created_at', CAST(? AS TEXT))) WHERE id = ?`),
-        photoKey(gh.url), alt ?? null, gh.sha, now, productId,
+      ...photos.map((f) =>
+        stmt(
+          ctx.db,
+          pick(ctx.db,
+            `UPDATE products SET images = json_insert(images, '$[#]', json_object(
+             'id', ${NEXT_ID(ctx.db, "images")}, 'url', ?, 'alt', ?, 'label', NULL, 'file_key', NULL,
+             'github_sha', ?,
+             'sort_order', COALESCE((SELECT MAX(json_extract(value, '$.sort_order')) FROM json_each(products.images)), 0) + 1,
+             'created_at', ?)) WHERE id = ?`,
+            `UPDATE products SET images = images || jsonb_build_array(jsonb_build_object(
+             'id', ${NEXT_ID(ctx.db, "images")}, 'url', CAST(? AS TEXT), 'alt', CAST(? AS TEXT), 'label', NULL::text, 'file_key', NULL::text,
+             'github_sha', CAST(? AS TEXT),
+             'sort_order', COALESCE((SELECT MAX((x.value->>'sort_order')::bigint) FROM jsonb_array_elements(products.images) AS x(value)), 0) + 1,
+             'created_at', CAST(? AS TEXT))) WHERE id = ?`),
+          keyOf(f.path), f.alt?.replace(/\s+/g, " ").trim().slice(0, 200) || null, f.sha, now, productId,
+        ),
       ),
-      auditStmt(ctx, { action: "product.image_add", resourceType: "product", resourceId: productId, after: { url: photoKey(gh.url) } }),
+      ...(photos.length ? [auditStmt(ctx, { action: "product.image_add", resourceType: "product", resourceId: productId, after: { urls: photos.map((f) => keyOf(f.path)) } })] : []),
+      ...(pictures.length ? [auditStmt(ctx, { action: "product.description_image_add", resourceType: "product", resourceId: productId, after: { urls: pictures.map((f) => keyOf(f.path)) } })] : []),
     ]);
   } catch (e) {
-    await deleteGithubFile(ctx.env, gh.path, gh.sha, `Undo photo upload for product ${productId}`).catch(() => undefined);
+    // The links could not be saved: take the files out again (one commit), so the repository keeps no strays.
+    await commitGithubFiles(ctx.env, files.map((f) => ({ path: f.path, sha: null })), `Undo picture upload for product ${productId}`).catch(() => undefined);
     throw e;
   }
-  return productImages(ctx.db, productId);
+  return { images: await productImages(ctx.db, productId), files: files.map((f) => ({ path: f.path, url: photoUrl(keyOf(f.path)) })) };
 }
 
 /** Removes the link first, then the file on GitHub (a failure there only leaves an unused file behind). */

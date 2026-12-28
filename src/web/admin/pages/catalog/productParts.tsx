@@ -454,6 +454,7 @@ export function ImagesPanel({
   removed,
   added,
   alts,
+  uploading,
   writable,
   productName,
   onAdd,
@@ -467,6 +468,8 @@ export function ImagesPanel({
   added: PendingPhoto[];
   /** Unsaved alt text of saved photos, by photo id. */
   alts: Record<number, string>;
+  /** While the page saves its photos: "Uploading 2 of 5…". */
+  uploading?: string | null;
   writable: boolean;
   productName: string;
   onAdd: (photos: PendingPhoto[]) => void;
@@ -538,10 +541,12 @@ export function ImagesPanel({
             <div className={`relative aspect-square overflow-hidden rounded-[14px] outline-2 outline-offset-[-2px] outline-green outline-dashed ${mainKey === `n${ph.key}` ? "bg-pink" : "bg-mist"}`}>
               <img src={ph.url} alt={ph.alt || productName} className="h-full w-full object-contain" />
               {mainKey === `n${ph.key}` && <span className="badge absolute top-2 left-2 bg-white text-ink">Main</span>}
-              <span className={`${TAG} text-green`}>New, not saved</span>
-              <button type="button" className={`${CORNER} text-red-deep`} onClick={() => onDiscard(ph.key)} aria-label={`Remove new photo ${ph.name}`}>
-                Remove
-              </button>
+              <span className={`${TAG} text-green`}>{uploading ? "Uploading…" : "New, not saved"}</span>
+              {!uploading && (
+                <button type="button" className={`${CORNER} text-red-deep`} onClick={() => onDiscard(ph.key)} aria-label={`Remove new photo ${ph.name}`}>
+                  Remove
+                </button>
+              )}
             </div>
             <AltInput value={ph.alt ?? ""} placeholder={productName} label={`Alt text for new photo ${i + 1}`} onChange={(v) => onAddedAlt(ph.key, v)} />
           </li>
@@ -560,6 +565,11 @@ export function ImagesPanel({
           )}
         </li>
       </ul>
+      {uploading && (
+        <p className="font-semibold text-green" role="status">
+          {uploading}
+        </p>
+      )}
       {writable && (
         <p className={S}>
           JPEG, PNG or WebP. Photos are resized to 1600 px in your browser and uploaded only when you save the product. Until there is a photo, the store shows the pack artwork.

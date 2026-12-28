@@ -11,7 +11,8 @@ import { executeMerge, eraseCustomer, getCustomer } from "../../src/worker/servi
 import { exportCsv, importProducts } from "../../src/worker/services/importexport";
 import { housekeeping } from "../../src/worker/services/housekeeping";
 import { queueDueReminders } from "../../src/worker/services/reminders";
-import { addProductImage, publicFacets, publicGetProduct, publicListProducts } from "../../src/worker/services/catalog";
+import { publicFacets, publicGetProduct, publicListProducts } from "../../src/worker/services/catalog";
+import { putGithubBlob } from "../../src/worker/lib/github";
 import { checkout } from "../../src/worker/services/orders";
 import { publicConfig } from "../../src/worker/services/settings";
 import { readPrescription, storePrescription } from "../../src/worker/services/prescriptions";
@@ -40,6 +41,45 @@ export async function ownerCtx(env: any): Promise<Ctx> {
     await env.DB.exec("SELECT setval(pg_get_serial_sequence('users', 'id'), 1); SELECT setval(pg_get_serial_sequence('delivery_zones', 'id'), 1)");
   }
   return { env, db: env.DB, actor: { type: "staff", id: 1, label: "Test Owner" } as any, source: "admin", requestId: "test", perms: permsForRole("owner") } as Ctx;
+}
+
+const hex = (n: number, fill: string) => String(n).padStart(40, fill);
+
+/**
+ * A stand-in for GitHub's API at https://github.test (Contents API and Git Data API). Blob n gets sha
+ * "bbb…n", commit n "ddd…n". With moveOnce, the first branch update is refused as if another upload had
+ * committed meanwhile.
+ */
+function fakeGithub(opts: { moveOnce?: boolean } = {}) {
+  const calls: { method: string; url: string; body: any }[] = [];
+  const realFetch = globalThis.fetch;
+  let blobs = 0;
+  let commits = 0;
+  let moved = !opts.moveOnce;
+  vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
+    const url = String(input?.url ?? input);
+    if (!url.startsWith("https://github.test/")) return realFetch(input, init);
+    const method = init.method ?? "GET";
+    const body = init.body ? JSON.parse(init.body) : null;
+    calls.push({ method, url, body });
+    const json = (x: unknown, status = 200) => new Response(JSON.stringify(x), { status });
+    const git = url.split("/git/")[1] ?? "";
+    if (method === "POST" && git === "blobs") return json({ sha: hex(++blobs, "b") }, 201);
+    if (method === "GET" && git.startsWith("ref/heads/")) return json({ object: { sha: "c".repeat(40) } });
+    if (method === "GET" && git.startsWith("commits/")) return json({ sha: git.slice(8), tree: { sha: "e".repeat(40) } });
+    if (method === "POST" && git === "trees") return json({ sha: "f".repeat(40) }, 201);
+    if (method === "POST" && git === "commits") return json({ sha: hex(++commits, "d") }, 201);
+    if (method === "PATCH" && git.startsWith("refs/heads/")) {
+      if (!moved) {
+        moved = true;
+        return json({ message: "Update is not a fast forward" }, 422);
+      }
+      return json({ object: { sha: body.sha } });
+    }
+    if (method === "PUT") return json({ content: { sha: "a".repeat(40), path: url.split("/contents/")[1] } }, 201);
+    return json({});
+  });
+  return calls;
 }
 
 export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dispose: () => Promise<void> }>, hooks: { beforeAll: any; afterAll: any }) {
@@ -122,27 +162,60 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect((await op("get_inventory_report", {})).totals.active_skus).toBeGreaterThan(0);
     });
 
-    it("uploads a photo to GitHub, stores only the link, and removes it again", async () => {
-      const calls: { method: string; url: string; body: any }[] = [];
-      const realFetch = globalThis.fetch;
-      vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
-        const url = String(input?.url ?? input);
-        if (!url.startsWith("https://github.test/")) return realFetch(input, init);
-        const body = init.body ? JSON.parse(init.body) : null;
-        calls.push({ method: init.method, url, body });
-        if (init.method === "PUT") return new Response(JSON.stringify({ content: { sha: "abc123", path: url.split("/contents/")[1] } }), { status: 201 });
-        return new Response("{}", { status: 200 });
-      });
+    it("adds a save's photos to GitHub in one commit, stores only the links, and removes one again", async () => {
+      const calls = fakeGithub({ moveOnce: true });
       try {
-        await addProductImage(ctx, productId, { key: `products/${productId}/t.webp`, data: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, "Bag");
+        // Each file goes up on its own as a blob: no commit, so the repository does not change yet.
+        const shaA = await putGithubBlob(ctx.env, new Uint8Array([1, 2, 3]));
+        const shaB = await putGithubBlob(ctx.env, new Uint8Array([4, 5, 6]));
+        const shaD = await putGithubBlob(ctx.env, new Uint8Array([7]));
+        expect(calls.map((c) => c.method + " " + c.url)).toEqual(Array(3).fill("POST https://github.test/repos/mwg2016/pet-store-images/git/blobs"));
+        expect(calls[0].body).toEqual({ content: "AQID", encoding: "base64" });
+        const pathA = `products/${productId}/mxa1-aaaaaa.webp`;
+        const pathB = `products/${productId}/mxa2-bbbbbb.webp`;
+        const pathD = `products/${productId}/d-mxa3-cccccc.webp`;
+
+        // Only names the upload route gives, inside this product's own folder.
+        for (const path of [`products/987/mxa1-aaaaaa.webp`, `products/${productId}/../x/mxa1-aaaaaa.webp`, `products/${productId}/t.webp`]) {
+          await expect(op("commit_product_photos", { product_id: productId, files: [{ path, sha: shaA }] })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        }
+        await expect(op("commit_product_photos", { product_id: productId, files: [{ path: pathA, sha: shaA }, { path: pathA, sha: shaB }] })).rejects.toMatchObject({ code: "VALIDATION_ERROR" });
+        expect(calls).toHaveLength(3);
+
+        const r = await op("commit_product_photos", {
+          product_id: productId,
+          files: [{ path: pathA, sha: shaA, alt: "  Bag,   front " }, { path: pathB, sha: shaB, alt: null }, { path: pathD, sha: shaD }],
+        });
+        const git = calls.slice(3);
+        // The branch moved once meanwhile: the commit is built again on top, and the branch then moves to it.
+        expect(git.map((c) => c.method + " " + c.url.split("/git/")[1])).toEqual([
+          "GET ref/heads/main", `GET commits/${"c".repeat(40)}`, "POST trees", "POST commits", "PATCH refs/heads/main",
+          "GET ref/heads/main", `GET commits/${"c".repeat(40)}`, "POST trees", "POST commits", "PATCH refs/heads/main",
+        ]);
+        expect(git[2].body).toEqual({
+          base_tree: "e".repeat(40),
+          tree: [
+            { path: pathA, mode: "100644", type: "blob", sha: shaA },
+            { path: pathB, mode: "100644", type: "blob", sha: shaB },
+            { path: pathD, mode: "100644", type: "blob", sha: shaD },
+          ],
+        });
+        expect(git[3].body).toEqual({ message: `Add 3 pictures for product ${productId}`, tree: "f".repeat(40), parents: ["c".repeat(40)] });
+        expect(git[9].body).toEqual({ sha: hex(2, "d"), force: false });
+        expect(calls.filter((c) => c.method === "PUT")).toEqual([]); // no commit per file
+        // The two photos are in the gallery, in order; the description picture is not, but its link comes back.
+        expect(r.images.map((i: any) => [i.id, i.alt, i.sort_order])).toEqual([[productId * 1000 + 1, "Bag, front", 1], [productId * 1000 + 2, null, 2]]);
+        expect(r.files[2]).toEqual({ path: pathD, url: `https://raw.githubusercontent.com/mwg2016/pet-store-images/main/${pathD}` });
+        const added = (await q("SELECT after_json FROM audit_logs WHERE action = 'product.image_add' AND resource_id = ?", String(productId))).map((x: any) => JSON.parse(x.after_json));
+        expect(added).toEqual([{ urls: [`${productId}/mxa1-aaaaaa.webp`, `${productId}/mxa2-bbbbbb.webp`] }]);
+
         const img = (await op("get_product", { id: productId })).images[0];
         expect(img.id).toBe(productId * 1000 + 1);
         // Sent out whole; stored without the fixed part (src/shared/photos.ts).
-        expect(img.url).toBe(`https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/${productId}/t.webp`);
-        expect(calls[0]).toMatchObject({ method: "PUT", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${productId}/t.webp`, body: { content: "AQID", branch: "main" } });
+        expect(img.url).toBe(`https://raw.githubusercontent.com/mwg2016/pet-store-images/main/${pathA}`);
         const [row] = await q("SELECT images, primary_image_url FROM products WHERE id = ?", productId);
-        expect(row.primary_image_url).toBe(`${productId}/t.webp`);
-        expect(JSON.parse(row.images)[0]).toMatchObject({ url: `${productId}/t.webp`, github_sha: "abc123" });
+        expect(row.primary_image_url).toBe(`${productId}/mxa1-aaaaaa.webp`);
+        expect(JSON.parse(row.images)[0]).toMatchObject({ url: `${productId}/mxa1-aaaaaa.webp`, github_sha: shaA });
         expect(JSON.parse(row.images)[0]).not.toHaveProperty("github_path");
         const card = (await publicListProducts(ctx.db, { q: "test kibble", sort: "popular", limit: 5 } as any)).items.find((p: any) => p.id === productId);
         expect(card?.primary_image_url).toBe(img.url);
@@ -153,8 +226,11 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
         expect(storedDesc).toContain(`src="${productId}/d-x.webp"`);
         expect(storedDesc).not.toContain("raw.githubusercontent.com");
         expect((await op("get_product", { id: productId })).description).toContain(`src="https://raw.githubusercontent.com/mwg2016/pet-store-images/main/products/${productId}/d-x.webp"`);
+        // The blob sha is the file's sha, so removing a photo deletes the right file.
         await op("remove_product_image", { image_id: img.id });
-        expect(calls[1]).toMatchObject({ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${productId}/t.webp`, body: { sha: "abc123" } });
+        expect(calls.at(-1)).toMatchObject({ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/${pathA}`, body: { sha: shaA } });
+        expect((await q("SELECT primary_image_url FROM products WHERE id = ?", productId))[0].primary_image_url).toBe(`${productId}/mxa2-bbbbbb.webp`);
+        await op("remove_product_image", { image_id: productId * 1000 + 2 });
         expect((await q("SELECT images, primary_image_url FROM products WHERE id = ?", productId))[0]).toEqual({ images: "[]", primary_image_url: null });
       } finally {
         vi.unstubAllGlobals();
@@ -359,15 +435,7 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
     });
 
     it("deletes a product for good with its photo, stock and links, but keeps one that is in an order", async () => {
-      const calls: { method: string; url: string; body: any }[] = [];
-      const realFetch = globalThis.fetch;
-      vi.stubGlobal("fetch", async (input: any, init: any = {}) => {
-        const url = String(input?.url ?? input);
-        if (!url.startsWith("https://github.test/")) return realFetch(input, init);
-        calls.push({ method: init.method, url, body: init.body ? JSON.parse(init.body) : null });
-        if (init.method === "PUT") return new Response(JSON.stringify({ content: { sha: "del-sha" } }), { status: 201 });
-        return new Response("{}", { status: 200 });
-      });
+      const calls = fakeGithub();
       try {
         const p = await op("create_product", { name: "Delete Me Treats", pet_type: "dog", variants: [{ sku: "DM-1", title: "100 g", mrp_paise: 10000, price_paise: 9000, stock_on_hand: 3 }] });
         const id = p.id ?? p.product?.id;
@@ -376,7 +444,8 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
         await op("set_reminder_rule", { product_id: id, is_enabled: true, duration_days: 15 });
         await op("create_reminder", { customer_id: customerId, variant_id: vid, duration_days: 30 });
         await q("INSERT INTO product_related (product_id, related_product_id) VALUES (?, ?)", productId, id);
-        await addProductImage(ctx, id, { key: `products/${id}/bag.webp`, data: new Uint8Array([1, 2, 3]), contentType: "image/webp" }, "Bag");
+        const bagSha = await putGithubBlob(ctx.env, new Uint8Array([1, 2, 3]));
+        await op("commit_product_photos", { product_id: id, files: [{ path: `products/${id}/mxb1-bagbag.webp`, sha: bagSha, alt: "Bag" }] });
         // Alt text: trimmed, and kept in the photo's entry of the images list.
         const photoId = id * 1000 + 1;
         expect(await op("update_product_image", { image_id: photoId, alt: "  Bag of   chicken treats " })).toEqual({ id: photoId, alt: "Bag of chicken treats" });
@@ -409,7 +478,7 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
         const [log] = await q("SELECT before_json FROM audit_logs WHERE action = 'product.delete' AND resource_id = ?", String(id));
         expect(JSON.parse(log.before_json)).toMatchObject({ name: "Delete Me Treats", skus: ["DM-1"] });
         const deletes = calls.filter((c) => c.method === "DELETE");
-        expect(deletes).toEqual([{ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${id}/bag.webp`, body: expect.objectContaining({ sha: "del-sha" }) }]);
+        expect(deletes).toEqual([{ method: "DELETE", url: `https://github.test/repos/mwg2016/pet-store-images/contents/products/${id}/mxb1-bagbag.webp`, body: expect.objectContaining({ sha: bagSha }) }]);
         await expect(op("delete_product", { product_id: id })).rejects.toMatchObject({ code: "NOT_FOUND" });
       } finally {
         vi.unstubAllGlobals();

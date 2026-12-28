@@ -82,6 +82,9 @@ function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 120);
 }
 
+/** commit_product_photos takes at most this many files (PHOTO_COMMIT_MAX in services/catalog.ts). */
+const PHOTO_COMMIT_MAX = 20;
+
 /** A product that isn't saved yet has no sizes on the server. */
 const NO_SIZES = { variants: [] } as unknown as Product;
 
@@ -107,6 +110,8 @@ export default function ProductEditor() {
   const [photosAdded, setPhotosAdded] = useState<PendingPhoto[]>([]);
   const [photosRemoved, setPhotosRemoved] = useState<number[]>([]);
   const [photoAlts, setPhotoAlts] = useState<Record<number, string>>({}); // unsaved alt text, by photo id
+  const [uploading, setUploading] = useState<string | null>(null); // "Uploading 2 of 5…" while saving photos
+  const finishNewPhotos = useRef<(() => void) | null>(null); // a new product: swap its photo tiles as the page moves to it
   const [variantEdits, setVariantEdits] = useState<Record<number, VariantDraft>>({});
   const [variantsAdded, setVariantsAdded] = useState<VariantDraft[]>([]);
   const [ruleEdits, setRuleEdits] = useState<Record<string, RuleForm>>({});
@@ -254,17 +259,68 @@ export default function ProductEditor() {
         id = created.id;
         loadedId.current = created.id; // the same page carries on as this product: keep the unsaved photos
       }
-      // Pictures in the description: upload the ones still in the text, then save it with their real addresses.
+      // New photos and the pictures still in the description: each file is sent on its own (a GitHub blob, no
+      // commit yet), then all of them go into the images repository in ONE commit. The photo tiles stay as they
+      // are until then and are swapped for the saved photos together.
       let description = form.description;
-      for (const [url, file] of [...pictures.current]) {
-        if (!description.includes(url)) continue;
-        const fd = new FormData();
-        fd.append("file", file);
-        const r = await adminApi.upload<{ url: string }>(`/products/${id}/description-images`, fd);
-        description = description.split(url).join(r.url);
-        setForm((f) => ({ ...f, description: f.description.split(url).join(r.url) }));
-        pictures.current.delete(url);
-        URL.revokeObjectURL(url);
+      const queue = [
+        ...[...pictures.current].filter(([url]) => description.includes(url)).map(([url, file]) => ({ kind: "description" as const, key: url, local: url, file, alt: null })),
+        ...photosAdded.map((ph) => ({ kind: "photo" as const, key: ph.key, local: ph.url, file: ph.file as Blob, alt: ph.alt?.trim() || form.name.trim() })),
+      ];
+      finishNewPhotos.current = null;
+      if (queue.length) {
+        const uploaded: { path: string; sha: string; item: (typeof queue)[number] }[] = [];
+        for (const [i, item] of queue.entries()) {
+          setUploading(`Uploading ${i + 1} of ${queue.length}…`);
+          const fd = new FormData();
+          fd.append("file", item.file);
+          fd.append("kind", item.kind);
+          const r = await adminApi.upload<{ path: string; sha: string }>(`/products/${id}/photo-files`, fd);
+          uploaded.push({ ...r, item });
+        }
+        setUploading("Adding photos…");
+        let images: any[] | null = null;
+        const committed = new Set<string>(); // keys of the photos now saved
+        try {
+          // One commit for up to PHOTO_COMMIT_MAX files: a usual save is a single commit.
+          for (let i = 0; i < uploaded.length; i += PHOTO_COMMIT_MAX) {
+            const group = uploaded.slice(i, i + PHOTO_COMMIT_MAX);
+            const r = await adminApi.op<{ images: any[]; files: { path: string; url: string }[] }>("commit_product_photos", {
+              product_id: id,
+              files: group.map((u) => ({ path: u.path, sha: u.sha, alt: u.item.alt })),
+            });
+            images = r.images;
+            const linkOf = new Map(r.files.map((f) => [f.path, f.url]));
+            for (const u of group) {
+              if (u.item.kind === "photo") {
+                committed.add(u.item.key);
+                continue;
+              }
+              const url = linkOf.get(u.path)!;
+              description = description.split(u.item.local).join(url);
+              setForm((f) => ({ ...f, description: f.description.split(u.item.local).join(url) }));
+              pictures.current.delete(u.item.local);
+              URL.revokeObjectURL(u.item.local);
+            }
+          }
+        } finally {
+          // The saved photos replace their tiles in one render. If a later group failed, the ones already
+          // saved still go, so pressing Save again does not add them twice.
+          if (committed.size) {
+            const savedImages = images;
+            const photosDone = () => {
+              if (savedImages && prod.data) prod.setData({ ...prod.data, images: savedImages });
+              setPhotosAdded((xs) => {
+                for (const x of xs) if (committed.has(x.key)) URL.revokeObjectURL(x.url);
+                return xs.filter((x) => !committed.has(x.key));
+              });
+            };
+            // A new product's page moves to the saved product at the end: swap the tiles then, not before.
+            if (isNew) finishNewPhotos.current = photosDone;
+            else photosDone();
+          }
+        }
+        setUploading(null);
       }
       const sent = { ...form, description };
       if (isNew ? description !== form.description : isDirty(base, sent)) {
@@ -283,14 +339,6 @@ export default function ProductEditor() {
           delete next[Number(imgId)];
           return next;
         });
-      }
-      for (const ph of photosAdded) {
-        const fd = new FormData();
-        fd.append("file", ph.file);
-        fd.append("alt", ph.alt?.trim() || form.name.trim());
-        await adminApi.upload(`/products/${id}/images`, fd);
-        setPhotosAdded((xs) => xs.filter((x) => x.key !== ph.key));
-        URL.revokeObjectURL(ph.url);
       }
       for (const [vid, d] of Object.entries(variantEdits)) await adminApi.op("manage_variants", { action: "update", variant_id: Number(vid), data: variantPayload(d, "update") });
       for (const d of variantsAdded) {
@@ -325,7 +373,12 @@ export default function ProductEditor() {
       setSaveError(`${describeError(e)}${id && !isNew ? " Anything saved before this is kept; press Save again for the rest." : ""}`);
     } finally {
       setSaving(false);
-      if (isNew && id) navigate(`/admin/products/${id}`, { replace: true });
+      setUploading(null);
+      if (isNew && id) {
+        finishNewPhotos.current?.();
+        finishNewPhotos.current = null;
+        navigate(`/admin/products/${id}`, { replace: true });
+      }
       else if (id) await prod.reload();
     }
   };
@@ -481,6 +534,7 @@ export default function ProductEditor() {
             removed={photosRemoved}
             added={photosAdded}
             alts={photoAlts}
+            uploading={uploading}
             productName={form.name.trim()}
             writable={writable}
             onAlt={(imgId, alt) => {

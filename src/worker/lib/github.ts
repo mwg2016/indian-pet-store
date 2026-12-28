@@ -140,6 +140,89 @@ export async function deleteGithubFile(env: GithubEnv, path: string, sha: string
   await call(cfg, "DELETE", path, { message, sha });
 }
 
+// ── Several files in one commit (Git Data API) ──
+// A product's new photos are sent one request each as blobs (file contents with no commit, so the repository
+// does not change yet; one small request each keeps the Worker's CPU time low), then commitGithubFiles adds them
+// all in a single commit. The blob sha is the same sha the Contents API reports for the file, so deleteGithubFile
+// works on these files too.
+
+const SHA = /^[0-9a-f]{40}$/;
+
+async function gitApi(cfg: GithubConfig, method: "GET" | "POST" | "PATCH", path: string, body?: unknown): Promise<{ status: number; ok: boolean; json: any }> {
+  let res: Response;
+  try {
+    res = await fetch(`${cfg.api}/repos/${cfg.owner}/${cfg.repo}/git/${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${cfg.token}`,
+        Accept: "application/vnd.github+json",
+        "User-Agent": "pet-store-worker",
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  } catch {
+    throw new AppError("PROVIDER_ERROR", "Could not reach GitHub; try again");
+  }
+  const json: any = await res.json().catch(() => null);
+  return { status: res.status, ok: res.ok, json };
+}
+
+/** The error for a failed Git Data API call. Never contains the token or GitHub's response body. */
+function gitError(r: { status: number; json: any }, headers?: Headers): AppError {
+  if (r.status === 401) return new AppError("NOT_CONFIGURED", "GitHub rejected the token (expired or revoked?): update GITHUB_TOKEN");
+  if (r.status === 404) return new AppError("NOT_CONFIGURED", "GitHub repository or branch not found, or the token cannot write to it: check PHOTO_REPO in src/shared/photos.ts and the token's repository access");
+  if (r.status === 403 || r.status === 429) {
+    const limited = headers?.get("retry-after") || /rate limit/i.test(String(r.json?.message ?? ""));
+    return limited || r.status === 429
+      ? new AppError("RATE_LIMITED", "GitHub upload limit reached; try again in a few minutes")
+      : new AppError("NOT_CONFIGURED", "The GitHub token cannot write to the images repository: give it \"Contents: Read and write\"");
+  }
+  return new AppError("PROVIDER_ERROR", `GitHub upload failed (HTTP ${r.status})`);
+}
+
+/** Stores a file's contents in the repository as a blob (no commit yet) and returns its sha. */
+export async function putGithubBlob(env: GithubEnv, data: Uint8Array): Promise<string> {
+  const cfg = requireConfig(env);
+  const r = await gitApi(cfg, "POST", "blobs", { content: base64(data), encoding: "base64" });
+  const sha = String(r.json?.sha ?? "");
+  if (!r.ok || !SHA.test(sha)) throw r.ok ? new AppError("PROVIDER_ERROR", "GitHub did not confirm the upload") : gitError(r);
+  return sha;
+}
+
+/**
+ * One commit on the branch that adds files from blobs (sha) or deletes them (sha null). Retries twice when another
+ * upload moved the branch meanwhile. 5 requests, whatever the number of files.
+ */
+export async function commitGithubFiles(env: GithubEnv, files: { path: string; sha: string | null }[], message: string): Promise<void> {
+  const cfg = requireConfig(env);
+  if (!files.length) return;
+  for (const f of files) {
+    checkPath(f.path);
+    if (f.sha !== null && !SHA.test(f.sha)) throw new AppError("VALIDATION_ERROR", "Invalid file reference");
+  }
+  const branch = encodePath(cfg.branch);
+  for (let attempt = 0; ; attempt++) {
+    const ref = await gitApi(cfg, "GET", `ref/heads/${branch}`);
+    if (!ref.ok) throw gitError(ref);
+    const parent = String(ref.json?.object?.sha ?? "");
+    const head = await gitApi(cfg, "GET", `commits/${parent}`);
+    if (!head.ok) throw gitError(head);
+    const tree = await gitApi(cfg, "POST", "trees", { base_tree: head.json?.tree?.sha, tree: files.map((f) => ({ path: f.path, mode: "100644", type: "blob", sha: f.sha })) });
+    if (!tree.ok) throw gitError(tree);
+    const commit = await gitApi(cfg, "POST", "commits", { message, tree: tree.json?.sha, parents: [parent] });
+    if (!commit.ok) throw gitError(commit);
+    const moved = await gitApi(cfg, "PATCH", `refs/heads/${branch}`, { sha: commit.json?.sha, force: false });
+    if (moved.ok) return;
+    // 422 "Update is not a fast forward": someone else committed in between. Build the commit again on top.
+    if ((moved.status === 422 || moved.status === 409) && attempt < 2) {
+      await sleep(400 * (attempt + 1));
+      continue;
+    }
+    throw gitError(moved);
+  }
+}
+
 /** Standard base64 (what the Contents API expects), built in 32 KB chunks so big files do not overflow the call stack. */
 function base64(bytes: Uint8Array): string {
   let s = "";

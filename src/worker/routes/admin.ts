@@ -5,12 +5,11 @@ import { audit, type Ctx, first, permsForRole, requirePerm } from "../lib/contex
 import { readPrescription, storePrescription } from "../services/prescriptions";
 import { randomCode, safeEqual, sha256Hex } from "../lib/crypto";
 import { AppError } from "../lib/errors";
-import { putGithubFile } from "../lib/github";
+import { putGithubBlob, putGithubFile } from "../lib/github";
 import { PHOTO_REPO, photoKey } from "../../shared/photos";
 import { nowIso } from "../lib/time";
 import { OPS, runOp } from "../ops";
 import { changeOwnPassword, createSession, loadSession, passwordLogin, revokeSession, setStaffPassword, type StaffUser, userForEmail, verifyAccessJwt } from "../services/auth";
-import { addProductImage } from "../services/catalog";
 import { exportCsv, importCustomers, importProducts } from "../services/importexport";
 import { invoiceCsp, invoiceHtml } from "../services/invoice";
 import { getOrder } from "../services/orders";
@@ -131,28 +130,19 @@ async function uploadedImage(form: FormData, name: string) {
 }
 const uniqueName = () => `${Date.now().toString(36)}-${randomCode(6).toLowerCase()}`;
 
-admin.post("/products/:id/images", async (c) => {
+// One new photo (kind=photo) or description picture (kind=description) of a product, stored on GitHub as a blob:
+// no commit yet, so the repository does not change. When all of a save's files are sent, the admin calls the
+// commit_product_photos op once, which adds them all in a single commit. One file a request keeps CPU time low.
+admin.post("/products/:id/photo-files", async (c) => {
   const ctx = c.get("ctx");
   requirePerm(ctx, "catalog:write");
   const productId = Number(c.req.param("id"));
   if (!(await first(c.env.DB, "SELECT 1 FROM products WHERE id = ?", productId))) throw new AppError("NOT_FOUND", "Product not found");
   const form = await c.req.formData();
-  const image = await uploadedImage(form, `${PHOTO_REPO.folder}/${productId}/${uniqueName()}`);
-  const images = await addProductImage(ctx, productId, image, String(form.get("alt") ?? "") || undefined);
-  return c.json({ result: images });
-});
-
-// Pictures inside a product description (the editor's image button). Uploaded to GitHub like product photos,
-// but they are not gallery photos: the description's HTML holds the link.
-admin.post("/products/:id/description-images", async (c) => {
-  const ctx = c.get("ctx");
-  requirePerm(ctx, "catalog:write");
-  const productId = Number(c.req.param("id"));
-  if (!(await first(c.env.DB, "SELECT 1 FROM products WHERE id = ?", productId))) throw new AppError("NOT_FOUND", "Product not found");
-  const image = await uploadedImage(await c.req.formData(), `${PHOTO_REPO.folder}/${productId}/d-${uniqueName()}`);
-  const gh = await putGithubFile(c.env, image.key, image.data, `Add description picture for product ${productId}`);
-  await audit(ctx, { action: "product.description_image_add", resourceType: "product", resourceId: productId, after: { url: photoKey(gh.url) } });
-  return c.json({ result: { url: gh.url } });
+  const prefix = form.get("kind") === "description" ? "d-" : "";
+  const image = await uploadedImage(form, `${PHOTO_REPO.folder}/${productId}/${prefix}${uniqueName()}`);
+  const sha = await putGithubBlob(c.env, image.data);
+  return c.json({ result: { path: image.key, sha } });
 });
 
 // A category's photo (the home page's "Shop by category" tile). The Categories screen uploads it when staff
