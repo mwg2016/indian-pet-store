@@ -12,6 +12,7 @@ import { seo } from "./routes/seo";
 import { store } from "./routes/store";
 import { errorResponse, type HonoEnv } from "./routes/util";
 import { webhooks } from "./routes/webhooks";
+import { trackUsage } from "./services/usage";
 
 const app = new Hono<HonoEnv>();
 
@@ -73,7 +74,13 @@ export default {
   // Every invocation gets env.DB, the D1 binding wrapped by lib/db.ts (query counts for DB_LOG=1).
   // Static assets never reach the Worker.
   fetch(request: Request, env: Env, ctx: ExecutionContext) {
-    return withDb(env, ctx, (e, c) => provider(e).fetch(request, e, c), `${request.method} ${new URL(request.url).pathname}`);
+    return withDb(env, ctx, async (e, c) => {
+      try {
+        return await provider(e).fetch(request, e, c);
+      } finally {
+        trackUsage(e.DB, c);
+      }
+    }, `${request.method} ${new URL(request.url).pathname}`);
   },
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     ctx.waitUntil(withDb(env, ctx, (e, c) => runCron(e, c), "cron"));

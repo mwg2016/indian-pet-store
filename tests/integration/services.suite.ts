@@ -1,6 +1,7 @@
 // The services' SQL, run against a real database of each kind on a throwaway copy (d1.test.ts: local D1 in
 // workerd; pg.test.ts: PostgreSQL in PGlite). Test data is created through the services. Nothing leaves the
 // machine: WhatsApp is the mock provider and GitHub uploads hit a stubbed fetch.
+import { dailyUsage, saveUsage } from "../../src/worker/services/usage";
 import { describe, expect, it, vi } from "vitest";
 import { type Ctx, permsForRole, pick } from "../../src/worker/lib/context";
 import type { Db } from "../../src/worker/lib/db";
@@ -564,6 +565,14 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       for (const kind of ["products", "stock", "customers", "orders"]) expect(await exportCsv(ctx, kind, {})).toMatch(/\n/);
       const usage = await op("get_storage_usage", {});
       expect(usage.db_bytes).toBeGreaterThan(100_000);
+      // Daily counters add up over several writes, on both databases.
+      const day = new Date().toISOString().slice(0, 10);
+      await saveUsage(ctx.db, { day, counts: { requests: 40, rows_read: 0, rows_written: 7 } });
+      await saveUsage(ctx.db, { day, counts: { requests: 70_000, rows_read: 9, rows_written: 1 } });
+      const { daily } = await op("get_storage_usage", {});
+      expect(daily.metrics.map((m: any) => m.used)).toEqual([70_040, 9, 8]);
+      expect([daily.level, daily.metrics[0].level, daily.metrics[0].pct]).toEqual(["warning", "warning", 70]);
+      expect((await dailyUsage(ctx.db, "off")).level).toBe("ok");
       expect(await housekeeping(ctx.env)).toBeTruthy();
       expect(await queueDueReminders(ctx.env)).toBeTruthy();
     });

@@ -24,6 +24,7 @@
       "/media/*",
       "/p/*",
       "/product/*",
+      "/c/*",
       "/sitemap.xml",
       "/robots.txt"
     ]

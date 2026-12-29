@@ -72,7 +72,7 @@ async function main() {
   check("Owner signs in to the admin panel", login.status === 200 && !!csrf, login.json);
 
   // A paid order to refund later (walk-in, cash collected).
-  const order = await op("create_order", { customer: { name: "MCP Refund Test", phone: `97${String(Date.now()).slice(-8)}` }, items: [{ variant_id: 10, quantity: 1 }], fulfillment: "pickup", payment_method: "cash", mark_paid: true, source: "walkin", idempotency_key: `mcp-e2e-${Date.now()}` });
+  const order = await op("create_order", { customer: { name: "MCP Refund Test", phone: `97${String(Date.now()).slice(-8)}` }, items: [{ variant_id: 6001, quantity: 1 }], fulfillment: "pickup", payment_method: "cash", mark_paid: true, source: "walkin", idempotency_key: `mcp-e2e-${Date.now()}` });
   const orderNo = order.json?.result?.order?.order_number;
   check("Seed: paid walk-in order for refund flow", !!orderNo, order.json);
 

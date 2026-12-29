@@ -906,9 +906,9 @@ Queued, sent, delivered, read, failed, skipped, opt-outs and estimated spend.
 
 ## Reports
 
-### `get_storage_usage` — Database storage usage
+### `get_storage_usage` — Storage and daily usage
 
-Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.
+Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, the automatic retention periods for operational data, and today's Worker requests and database rows read/written against the free plan's daily limits (`daily`, approximate, day in UTC).
 
 *read-only* · needs `reports:read` (scope: `reports.read`)
 

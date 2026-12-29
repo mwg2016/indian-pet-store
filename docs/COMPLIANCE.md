@@ -67,10 +67,11 @@ The printable invoice (Admin → Order → Invoice) carries:
 - invoice number (order number) and date
 - buyer name and address
 - per line: HSN, quantity, rate, discount, GST rate and amount (tax-inclusive split)
+- GST by rate: taxable value with CGST + SGST (UTGST in union territories without a legislature) when the buyer's state is the store's, IGST otherwise. The store's state comes from its GSTIN, or from Admin → Settings → Store when there is none. If either state is unknown, only the total GST is shown
 - totals
 
 Check the format with your CA, especially:
-- place of supply and IGST vs CGST/SGST if you ship inter-state
+- the place of supply and the CGST/SGST/IGST split, including GST on the delivery fee (not itemised)
 - whether you need a separate invoice number series
 
 ## 5. Payments

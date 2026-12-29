@@ -17,7 +17,8 @@ export type WebhookEvent =
 
 export interface WhatsAppProvider {
   name: string;
-  sendTemplate(toE164: string, templateName: string, language: string, params: string[]): Promise<SendOutcome>;
+  /** `otp`: an authentication template, whose one-time code (params[0]) Meta also requires on its "Copy code" button. */
+  sendTemplate(toE164: string, templateName: string, language: string, params: string[], options?: { otp?: boolean }): Promise<SendOutcome>;
   sendReply(toE164: string, text: string): Promise<SendOutcome>;
   verifySignature(rawBody: string, signatureHeader: string | null): Promise<boolean>;
   normalizeWebhook(body: unknown): WebhookEvent[];
@@ -51,7 +52,10 @@ class MetaCloudProvider implements WhatsAppProvider {
     return { ok: false, kind: "permanent", error, status: res.status };
   }
 
-  sendTemplate(to: string, name: string, language: string, params: string[]) {
+  sendTemplate(to: string, name: string, language: string, params: string[], options: { otp?: boolean } = {}) {
+    const components: unknown[] = params.length ? [{ type: "body", parameters: params.map((p) => ({ type: "text", text: p.slice(0, 1000) })) }] : [];
+    // Meta sends the code button as a "url" button, also for the Copy code type.
+    if (options.otp) components.push({ type: "button", sub_type: "url", index: "0", parameters: [{ type: "text", text: params[0] }] });
     return this.post({
       messaging_product: "whatsapp",
       to: toWaId(to),
@@ -59,7 +63,7 @@ class MetaCloudProvider implements WhatsAppProvider {
       template: {
         name,
         language: { code: language },
-        components: params.length ? [{ type: "body", parameters: params.map((p) => ({ type: "text", text: p.slice(0, 1000) })) }] : [],
+        components,
       },
     });
   }

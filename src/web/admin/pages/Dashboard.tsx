@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { adminApi } from "../../lib/api";
 import { ORDER_STATUS_LABEL, istDateTime, rupees } from "../../lib/format";
 import { useSession } from "../session";
-import { EmptyState, ErrorBanner, PageHeader, Spinner, useAsync } from "../ui";
+import { EmptyState, ErrorBanner, Notice, PageHeader, Spinner, useAsync } from "../ui";
 import { addDaysToDate, istDayStartUtc, todayIst, WarningBadge } from "./_ops/common";
 
 const RANGES = [
@@ -43,6 +43,23 @@ function rangeLabel(from: string, to: string) {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const LIMIT_LABEL: Record<string, string> = { requests: "Website requests", rows_read: "Database reads", rows_written: "Database writes" };
+
+/** Shown only from 60% of a free plan limit: what is close, and what happens at 100%. */
+function LimitNotice({ usage, storage }: { usage?: any; storage?: any }) {
+  const near = ((usage?.metrics ?? []) as any[]).filter((m) => m.level !== "ok").map((m) => `${LIMIT_LABEL[m.name] ?? m.name}: ${Math.round(m.pct)}% of today's limit`);
+  const full = storage?.level && storage.level !== "ok";
+  if (!near.length && !full) return null;
+  const critical = usage?.level === "critical" || storage?.level === "critical";
+  return (
+    <Notice tone={critical ? "danger" : "warn"}>
+      <strong className="font-semibold">Close to the free hosting limit.</strong>{" "}
+      {[...near, ...(full ? [`Database storage: ${Math.round(storage.pct)}% full`] : [])].join(". ")}.
+      {near.length > 0 && " If a daily limit runs out, parts of the store stop working until 5:30 am India time."}
+    </Notice>
+  );
+}
+
 export default function Dashboard() {
   const { can } = useSession();
   const [range, setRange] = useState<Range>("14");
@@ -78,6 +95,7 @@ export default function Dashboard() {
       />
       <ErrorBanner error={dash.error} onRetry={dash.reload} />
       {dash.loading && !d && <Spinner />}
+      {d && <LimitNotice usage={d.usage} storage={d.storage} />}
       {d && (
         <>
           <div className="flex flex-wrap gap-5">

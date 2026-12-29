@@ -18,6 +18,7 @@
     "deploy:staging": "npm run build && wrangler deploy --env staging",
     "deploy:production": "npm run build && wrangler deploy --env production",
     "db:migrate:remote": "wrangler d1 migrations apply pet-care --remote --env production",
+    "db:migrate:staging": "wrangler d1 migrations apply pet-care-staging --remote --env staging",
     "db:copy-from-pg": "node scripts/pg-to-d1.mjs",
     "test:d1": "vitest run tests/integration/d1.test.ts",
     "test:pg": "vitest run tests/integration/pg.test.ts",

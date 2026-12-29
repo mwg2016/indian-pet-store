@@ -37,7 +37,7 @@ The local database lives in `.wrangler/state` (git-ignored). To fill it from the
 | `npm run test:d1` | The services' SQL on a throwaway local D1 database (products, orders, stock, customers, reports, every read-only operation) |
 | `npm run test:pg` / `test:db` | The same tests on PostgreSQL (PGlite, in memory) / on both |
 | `npm run test:e2e` | Acceptance + MCP end-to-end suites against a running Worker (`node tests/e2e/acceptance.mjs [baseUrl]`) |
-| `npm run test:ui` | Admin panel in headless Chrome: every page renders cleanly (`admin-ui.mjs`), then 11 everyday tasks clicked through (`admin-flows.mjs`). Needs `npm run dev` + the Worker; pass the UI URL, e.g. `node tests/e2e/admin-ui.mjs http://localhost:5173` |
+| `npm run test:ui` | Admin panel in headless Chrome: every page renders cleanly (`admin-ui.mjs`), then 12 everyday tasks clicked through (`admin-flows.mjs`). Needs `npm run dev` + the Worker; pass the UI URL, e.g. `node tests/e2e/admin-ui.mjs http://localhost:5173` |
 | `npm run build` | Production UI bundle → `dist/client` |
 | `npm run docs:mcp` | Regenerate [docs/MCP_TOOLS.md](docs/MCP_TOOLS.md) from code |
 | `npm run deploy:staging` / `deploy:production` | Build and deploy |

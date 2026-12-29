@@ -28,50 +28,50 @@ INSERT INTO products (id, slug, name, brand, category_id, pet_type, description,
  (13, 'tick-flea-spot-on-dog', 'Tick & Flea Spot-on (Dogs 10–20 kg)', 'Example Vet', 8, 'dog', 'Veterinary product. Availability depends on regulatory clearance.', '["tick","flea"]', 'draft', 'unclassified', 'Store below 25°C away from children.', '3004', 1200, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z', NULL),
  (14, 'multivitamin-syrup-pets', 'Multivitamin Syrup for Pets', 'Example Vet', 8, 'all', 'Nutritional supplement. Availability depends on regulatory clearance.', '["supplement"]', 'draft', 'otc', 'Store in a cool place.', '3004', 1200, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z', NULL);
 
-INSERT INTO variants (product_id, sku, title, weight_grams, mrp_paise, price_paise, stock_on_hand, low_stock_threshold, sort_order, created_at, updated_at) VALUES
- (1, 'PED-AD-CV-1200', '1.2 kg', 1200, 39000, 35500, 40, 8, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (1, 'PED-AD-CV-3000', '3 kg', 3000, 85000, 76500, 25, 5, 2, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (1, 'PED-AD-CV-10000', '10 kg', 10000, 252000, 219900, 6, 3, 3, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (2, 'DRL-PUP-1200', '1.2 kg', 1200, 36000, 32900, 30, 6, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (2, 'DRL-PUP-3000', '3 kg', 3000, 79000, 71900, 3, 4, 2, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (3, 'RC-MAXI-AD-4000', '4 kg', 4000, 345000, 329900, 8, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (4, 'WSK-AD-FISH-480', '480 g', 480, 21500, 19900, 35, 8, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (4, 'WSK-AD-FISH-1200', '1.2 kg', 1200, 47000, 43900, 18, 5, 2, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (5, 'MEO-TUNA-12x80', '12 × 80 g', 960, 57600, 49900, 22, 5, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (6, 'GNW-DENTAL-7', '7 sticks', 180, 19900, 17900, 50, 10, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (7, 'TRX-LEASH-M', 'Medium (15 mm)', NULL, 69900, 54900, 12, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (7, 'TRX-LEASH-L', 'Large (20 mm)', NULL, 79900, 64900, 0, 3, 2, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (8, 'PSP-BOWL-500', '500 ml', NULL, 34900, 29900, 20, 4, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (9, 'WHL-OAT-SHMP-250', '250 ml', NULL, 59900, 52900, 14, 4, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (10, 'KN-LITTER-LAV-5', '5 kg', 5000, 49900, 42900, 16, 4, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (11, 'VTP-BUDGIE-500', '500 g', 500, 24900, 21900, 9, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (12, 'TET-FLAKES-100', '100 g', 100, 45000, 39900, 7, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (13, 'EXV-TICK-DOG-M', '1 pipette', NULL, 69000, 65000, 10, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z'),
- (14, 'EXV-MULTIVIT-200', '200 ml', NULL, 32000, 29500, 10, 3, 1, '2026-12-22T00:00:00.000Z', '2026-12-22T00:00:00.000Z');
+-- Sizes live in products.variants; a size's id is product id * 1000 + its number (1001 = first size of product 1).
+-- The products triggers fill in the listing columns (lowest price, in stock, search text).
+WITH v (product_id, sku, title, weight_grams, mrp_paise, price_paise, stock_on_hand, low_stock_threshold, sort_order) AS (VALUES
+ (1, 'PED-AD-CV-1200', '1.2 kg', 1200, 39000, 35500, 40, 8, 1),
+ (1, 'PED-AD-CV-3000', '3 kg', 3000, 85000, 76500, 25, 5, 2),
+ (1, 'PED-AD-CV-10000', '10 kg', 10000, 252000, 219900, 6, 3, 3),
+ (2, 'DRL-PUP-1200', '1.2 kg', 1200, 36000, 32900, 30, 6, 1),
+ (2, 'DRL-PUP-3000', '3 kg', 3000, 79000, 71900, 3, 4, 2),
+ (3, 'RC-MAXI-AD-4000', '4 kg', 4000, 345000, 329900, 8, 3, 1),
+ (4, 'WSK-AD-FISH-480', '480 g', 480, 21500, 19900, 35, 8, 1),
+ (4, 'WSK-AD-FISH-1200', '1.2 kg', 1200, 47000, 43900, 18, 5, 2),
+ (5, 'MEO-TUNA-12x80', '12 × 80 g', 960, 57600, 49900, 22, 5, 1),
+ (6, 'GNW-DENTAL-7', '7 sticks', 180, 19900, 17900, 50, 10, 1),
+ (7, 'TRX-LEASH-M', 'Medium (15 mm)', NULL, 69900, 54900, 12, 3, 1),
+ (7, 'TRX-LEASH-L', 'Large (20 mm)', NULL, 79900, 64900, 0, 3, 2),
+ (8, 'PSP-BOWL-500', '500 ml', NULL, 34900, 29900, 20, 4, 1),
+ (9, 'WHL-OAT-SHMP-250', '250 ml', NULL, 59900, 52900, 14, 4, 1),
+ (10, 'KN-LITTER-LAV-5', '5 kg', 5000, 49900, 42900, 16, 4, 1),
+ (11, 'VTP-BUDGIE-500', '500 g', 500, 24900, 21900, 9, 3, 1),
+ (12, 'TET-FLAKES-100', '100 g', 100, 45000, 39900, 7, 3, 1),
+ (13, 'EXV-TICK-DOG-M', '1 pipette', NULL, 69000, 65000, 10, 3, 1),
+ (14, 'EXV-MULTIVIT-200', '200 ml', NULL, 32000, 29500, 10, 3, 1))
+UPDATE products SET variants = (
+  SELECT json_group_array(json_object('id', product_id * 1000 + sort_order, 'sku', sku, 'barcode', NULL, 'title', title, 'weight_grams', weight_grams,
+    'pack_size', NULL, 'mrp_paise', mrp_paise, 'price_paise', price_paise, 'stock_on_hand', stock_on_hand, 'stock_reserved', 0,
+    'low_stock_threshold', low_stock_threshold, 'expiry_date', CASE sku WHEN 'EXV-TICK-DOG-M' THEN '2027-11-30' END, 'is_active', 1, 'sort_order', sort_order))
+  FROM (SELECT * FROM v WHERE v.product_id = products.id ORDER BY sort_order));
 
 INSERT INTO inventory_movements (variant_id, delta_on_hand, reason, note, actor, created_at)
- SELECT id, stock_on_hand, 'receive', 'Opening stock (seed)', 'seed', '2026-12-22T00:00:00.000Z' FROM variants WHERE stock_on_hand > 0;
+ SELECT id, stock_on_hand, 'receive', 'Opening stock (seed)', 'seed', '2026-12-22T00:00:00.000Z' FROM product_variants WHERE stock_on_hand > 0;
 
 -- Example batch with expiry for the medicine SKU
-INSERT INTO inventory_batches (variant_id, batch_no, expiry_date, quantity, received_at) SELECT id, 'B2611A', '2027-11-30', 10, '2026-12-22T00:00:00.000Z' FROM variants WHERE sku = 'EXV-TICK-DOG-M';
-UPDATE variants SET expiry_date = '2027-11-30' WHERE sku = 'EXV-TICK-DOG-M';
+INSERT INTO inventory_batches (variant_id, batch_no, expiry_date, quantity, received_at) SELECT id, 'B2611A', '2027-11-30', 10, '2026-12-22T00:00:00.000Z' FROM product_variants WHERE sku = 'EXV-TICK-DOG-M';
 
 -- Replenishment rules: food & litter (medicine stays disabled pending compliance review)
 INSERT INTO reminder_rules (product_id, variant_id, is_enabled, duration_days, lead_days, repeat_allowed, updated_at) VALUES
  (1, NULL, 1, 30, 3, 0, '2026-12-22T00:00:00.000Z'),
- (1, (SELECT id FROM variants WHERE sku = 'PED-AD-CV-1200'), 1, 10, 2, 0, '2026-12-22T00:00:00.000Z'),
+ (1, 1001, 1, 10, 2, 0, '2026-12-22T00:00:00.000Z'),
  (2, NULL, 1, 10, 2, 0, '2026-12-22T00:00:00.000Z'),
  (3, NULL, 1, 30, 3, 0, '2026-12-22T00:00:00.000Z'),
  (4, NULL, 1, 20, 2, 0, '2026-12-22T00:00:00.000Z'),
  (5, NULL, 1, 7, 2, 0, '2026-12-22T00:00:00.000Z'),
  (10, NULL, 1, 21, 3, 0, '2026-12-22T00:00:00.000Z'),
  (13, NULL, 0, 30, 3, 0, '2026-12-22T00:00:00.000Z');
-
--- Denormalized listing fields
-UPDATE products SET
-  min_price_paise = COALESCE((SELECT MIN(price_paise) FROM variants WHERE product_id = products.id AND is_active = 1), 0),
-  in_stock = CASE WHEN EXISTS (SELECT 1 FROM variants WHERE product_id = products.id AND is_active = 1 AND stock_on_hand - stock_reserved > 0) THEN 1 ELSE 0 END,
-  search_text = lower(name || ' ' || COALESCE(brand,'') || ' ' || COALESCE(tags,'') || ' ' || COALESCE((SELECT group_concat(sku, ' ') FROM variants WHERE product_id = products.id), ''));
 
 -- Delivery zones (sample PIN codes — replace with the store's real service area)
 INSERT INTO delivery_zones (id, name, fee_paise, free_delivery_threshold_paise, min_order_paise, cod_available, estimated_window, delivery_notes, created_at, updated_at) VALUES

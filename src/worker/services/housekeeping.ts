@@ -23,6 +23,8 @@ export const RETENTION_DAYS = {
   staff_sessions_after_expiry: 7,
   customer_sessions_after_expiry: 7,
   idempotency_keys: 7,
+  /** Daily request and row counters (services/usage.ts). */
+  usage_counters: 7,
 } as const;
 
 /** Rows deleted per table per run. If a table has more, the next cron run (10 min later) continues. */
@@ -56,6 +58,7 @@ export async function housekeeping(env: Env) {
     ["sessions", prune("sessions", "expires_at < ?", ago(RETENTION_DAYS.staff_sessions_after_expiry))],
     ["customer_sessions", prune("customer_sessions", "expires_at < ?", ago(RETENTION_DAYS.customer_sessions_after_expiry))],
     ["idempotency_keys", prune("idempotency_keys", "created_at < ?", ago(RETENTION_DAYS.idempotency_keys))],
+    ["usage_counters", prune("system_state", "key LIKE 'usage:%' AND updated_at < ?", ago(RETENTION_DAYS.usage_counters))],
   ];
   const results = await batch(env.DB, [
     // Cosmetic: approvals are also checked for expiry whenever they are used.

@@ -455,7 +455,7 @@ export async function sendOtp(env: Env, phone: string, code: string) {
     }
     throw new AppError("NOT_CONFIGURED", "WhatsApp OTP template is not configured");
   }
-  const out = await whatsapp(env).sendTemplate(phone, tpl.name, tpl.language, [code]);
+  const out = await whatsapp(env).sendTemplate(phone, tpl.name, tpl.language, [code], { otp: true });
   if (!out.ok) throw new AppError("PROVIDER_ERROR", "Could not send the code on WhatsApp. Please try again shortly.");
   const customer = await first<{ id: number }>(env.DB, "SELECT id FROM customers WHERE phone_e164 = ? AND status = 'active'", phone);
   const conv = await ensureConversation(env.DB, phone, customer?.id ?? null);

@@ -1,18 +1,77 @@
 import { Hono } from "hono";
-import { all } from "../lib/context";
+import { all, first } from "../lib/context";
 import { getFile } from "../lib/files";
-import { publicGetProduct } from "../services/catalog";
+import { PublicListInput, publicGetProduct, publicListProducts } from "../services/catalog";
 import { getSettings } from "../services/settings";
 import { richTextToPlain } from "../../shared/richText";
 import type { HonoEnv } from "./util";
 
 /**
- * Low-CPU SEO: product pages get server-injected <title>, meta description, canonical, Open Graph
- * and Product JSON-LD via HTMLRewriter on the static SPA shell (no SSR). Plus sitemap.xml/robots.txt.
+ * Low-CPU SEO: product and category pages get server-injected <title>, meta description, canonical, Open Graph
+ * and JSON-LD via HTMLRewriter on the static SPA shell (no SSR). Plus sitemap.xml/robots.txt.
  */
 export const seo = new Hono<HonoEnv>();
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+interface PageHead {
+  type: "product" | "website";
+  title: string;
+  desc: string;
+  url: string;
+  image?: string;
+  jsonLd: unknown;
+}
+
+export function headHtml({ type, title, desc, url, image, jsonLd }: PageHead) {
+  return `<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(url)}">
+<meta property="og:type" content="${type}"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}
+<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>`;
+}
+
+/** The SPA shell with this page's head in place of its general title and description. */
+function withHead(shell: Response, head: string) {
+  const res = new HTMLRewriter()
+    .on("title", { element: (el) => { el.remove(); } })
+    .on('meta[name="description"]', { element: (el) => { el.remove(); } })
+    .on("head", { element: (el) => { el.append(head, { html: true }); } })
+    .transform(shell);
+  const headers = new Headers(res.headers);
+  headers.set("Cache-Control", "public, max-age=300");
+  return new Response(res.body, { status: 200, headers });
+}
+
+/** A category page: breadcrumbs and its first products as structured data. */
+export function categoryHead(
+  base: string,
+  storeName: string,
+  category: { name: string; slug: string; description: string | null; parent_name: string | null; parent_slug: string | null },
+  products: { slug: string; name: string }[],
+): PageHead {
+  const url = `${base}/c/${category.slug}`;
+  const desc = (richTextToPlain(category.description) || `Buy ${category.name} online at ${storeName}. See prices and stock, and order for home delivery.`).replace(/\s+/g, " ").slice(0, 160);
+  const trail = [
+    { name: "Home", item: `${base}/` },
+    ...(category.parent_slug ? [{ name: category.parent_name, item: `${base}/c/${category.parent_slug}` }] : []),
+    { name: category.name, item: url },
+  ];
+  return {
+    type: "website",
+    title: `${category.name} | ${storeName}`,
+    desc,
+    url,
+    jsonLd: {
+      "@context": "https://schema.org",
+      "@graph": [
+        { "@type": "BreadcrumbList", itemListElement: trail.map((t, i) => ({ "@type": "ListItem", position: i + 1, ...t })) },
+        {
+          "@type": "CollectionPage", name: category.name, description: desc, url,
+          mainEntity: { "@type": "ItemList", itemListElement: products.map((p, i) => ({ "@type": "ListItem", position: i + 1, name: p.name, url: `${base}/product/${p.slug}` })) },
+        },
+      ],
+    },
+  };
+}
 
 seo.get("/robots.txt", (c) => {
   const base = c.env.PUBLIC_BASE_URL;
@@ -77,16 +136,24 @@ seo.get("/product/:slug", async (c) => {
     sku: product.variants[0]?.sku,
     offers,
   };
-  const head = `<title>${esc(title)}</title><meta name="description" content="${esc(desc)}"><link rel="canonical" href="${esc(url)}">
-<meta property="og:type" content="product"><meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="${esc(url)}">${image ? `<meta property="og:image" content="${esc(image)}">` : ""}
-<script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>`;
-  const res = new HTMLRewriter()
-    .on("title", { element: (el) => { el.remove(); } })
-    .on("head", { element: (el) => { el.append(head, { html: true }); } })
-    .transform(shell);
-  const headers = new Headers(res.headers);
-  headers.set("Cache-Control", "public, max-age=300");
-  return new Response(res.body, { status: 200, headers });
+  return withHead(shell, headHtml({ type: "product", title, desc, url, image, jsonLd }));
+});
+
+// Filters and sorting only add a query string, so every variation names the plain category address as canonical.
+seo.get("/c/:slug", async (c) => {
+  const slug = c.req.param("slug");
+  const [shell, category] = await Promise.all([
+    c.env.ASSETS.fetch(new URL("/index.html", c.req.url)),
+    first<{ name: string; slug: string; description: string | null; parent_name: string | null; parent_slug: string | null }>(
+      c.env.DB,
+      `SELECT c.name, c.slug, c.description, p.name AS parent_name, p.slug AS parent_slug
+       FROM categories c LEFT JOIN categories p ON p.id = c.parent_id AND p.is_active = 1 WHERE c.slug = ? AND c.is_active = 1`,
+      slug,
+    ),
+  ]);
+  if (!category) return new Response(shell.body, { status: 404, headers: shell.headers });
+  const [s, list] = await Promise.all([getSettings(c.env.DB), publicListProducts(c.env.DB, PublicListInput.parse({ category: slug, limit: 12 }))]);
+  return withHead(shell, headHtml(categoryHead(c.env.PUBLIC_BASE_URL, s.store.name, category, list.items as any[])));
 });
 
 /** Older product images kept in D1 (stored_files, public area), long-cached at the edge so the database is rarely asked. */

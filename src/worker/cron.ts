@@ -5,6 +5,7 @@ import { housekeeping } from "./services/housekeeping";
 import { processOutbox } from "./services/messaging";
 import { expireUnpaidOrders } from "./services/orders";
 import { queueDueReminders } from "./services/reminders";
+import { checkUsage } from "./services/usage";
 
 /**
  * One periodic trigger (every 10 min). Each step is small and bounded (Free plan: 10 ms CPU,
@@ -27,6 +28,8 @@ export async function runCron(env: Env, ctx: ExecutionContext) {
   await step("outbox", () => processOutbox(env, 15));
   // Once per IST day (plus follow-up runs while a backlog remains); a single indexed read otherwise.
   await step("housekeeping", () => housekeeping(env));
+  // Last, so it counts the rows of the steps above.
+  await step("usage", () => checkUsage(env));
   console.log("cron", JSON.stringify(results));
   return results;
 }

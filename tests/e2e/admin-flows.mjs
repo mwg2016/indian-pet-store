@@ -48,18 +48,19 @@ await flow("Create a product with a variant and publish it", async () => {
   await page.open("/admin/products/new");
   await page.fill("Product name", name);
   await page.fill("Brand", "FlowBrand");
+  await page.click("Add a size");
+  await page.waitFor(`!!document.querySelector("dialog[open]")`, "the size form");
   await page.fill("SKU", `UIF-${stamp}`);
   await page.fill("Pack / size label", "1 kg");
   await page.fill("MRP (incl. GST)", "500");
   await page.fill("Selling price (incl. GST)", "450");
   await page.fill("Opening stock", "12");
-  await page.click("Create draft");
+  await page.click("Add size", { sel: "dialog[open] button" });
+  await page.waitFor(`!document.querySelector("dialog[open]")`, "size form closed");
+  await page.click("Publish");
   const id = await page.waitFor(`location.pathname.match(/^\\/admin\\/products\\/(\\d+)$/)?.[1]`, "redirect to the new product");
   ctx.productId = Number(id);
   await page.waitFor(`document.querySelector("main h1")?.innerText.includes(${JSON.stringify(name)})`, "product heading");
-  await page.click("Publish");
-  await page.click("Publish", { sel: "dialog[open] button" });
-  await page.waitFor(`/published/i.test(document.querySelector("main h1")?.innerText)`, "published badge");
   const p = await op("get_product", { id: ctx.productId });
   expect(p.status === "published", `server status is ${p.status}`);
   const v = p.variants[0];
@@ -190,6 +191,12 @@ const WHO = 'section[aria-label="Who gets it"]';
 const COST = 'section[aria-label="Cost and confirm"]';
 const CAMPAIGN_ID = "location.pathname.match(/^\\/admin\\/campaigns\\/(\\d+)$/)?.[1]";
 
+// Someone who agreed to offers, so a campaign has an audience in a fresh store.
+async function optedInCustomer() {
+  const c = await op("create_customer", { name: `Flow Offers ${stamp}`, phone: `96${String(Date.now()).slice(-8)}` });
+  await op("update_notification_preferences", { customer_id: c.customer?.id ?? c.id, marketing: true, evidence: "Automated UI test on a dev store" });
+}
+
 async function fillCampaign(name) {
   await page.open("/admin/campaigns");
   await page.click("New campaign");
@@ -205,6 +212,7 @@ async function fillCampaign(name) {
 }
 
 await flow("New WhatsApp campaign page: check, confirm and send", async () => {
+  await optedInCustomer();
   await fillCampaign(`Flow campaign ${stamp}`);
   // Tick the check box and press "Send to N people". If the final server count differs, the page shows it and asks again.
   for (let attempt = 0; attempt < 2; attempt++) {

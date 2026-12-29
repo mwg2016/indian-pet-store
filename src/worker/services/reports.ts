@@ -1,6 +1,7 @@
 import { all, can, type Ctx, first, LIKE_ESC, likeText, paging, pageResult, pick, requirePerm } from "../lib/context";
 import { addDaysIso, istDate, istToUtcIso, nowIso } from "../lib/time";
 import { storageUsage } from "./housekeeping";
+import { dailyUsage } from "./usage";
 import { inventoryReport } from "./inventory";
 import { messageSpend } from "./messaging";
 import { reminderStats } from "./reminders";
@@ -89,7 +90,7 @@ export async function customerMetrics(ctx: Ctx, input: { from?: string; to?: str
 export async function dashboard(ctx: Ctx, input: { from?: string; to?: string }) {
   requirePerm(ctx, "reports:read");
   const today = istToUtcIso(istDate(nowIso()));
-  const [sales, todaySales, inventory, reminders, spend, campaigns, pending, storage] = await Promise.all([
+  const [sales, todaySales, inventory, reminders, spend, campaigns, pending, storage, usage] = await Promise.all([
     salesSummary(ctx, input),
     first<any>(ctx.db, `SELECT COUNT(*) AS orders, COALESCE(SUM(total_paise),0) AS gross_paise FROM orders o WHERE ${COUNTED} AND placed_at >= ?`, today),
     inventoryReport(ctx),
@@ -104,10 +105,12 @@ export async function dashboard(ctx: Ctx, input: { from?: string; to?: string })
                                (SELECT COUNT(*) FROM outbox_jobs WHERE status IN ('failed','dead','ambiguous')) AS failed_messages,
                                (SELECT COALESCE(SUM(unread_count),0) FROM whatsapp_conversations WHERE unread_count > 0) AS unread_messages`, nowIso()),
     storageUsage(ctx.db, ctx.env.DB_STORAGE_LIMIT_MB),
+    dailyUsage(ctx.db, ctx.env.USAGE_LIMITS),
   ]);
   return {
     sales, today: todaySales, inventory: inventory.totals, inventory_warnings: inventory.warnings.slice(0, 10), reminders, message_spend: spend, campaigns, attention: pending,
     storage: { db_bytes: storage.db_bytes, limit_bytes: storage.limit_bytes, pct: storage.pct, level: storage.level },
+    usage,
   };
 }
 

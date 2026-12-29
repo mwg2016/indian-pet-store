@@ -87,16 +87,18 @@ The `housekeeping` step in `src/worker/services/housekeeping.ts` runs on the fir
 | OTP codes | 2 days | |
 | Staff and customer sessions | 7 days after expiry | |
 | Idempotency keys | 7 days | |
+| Daily usage counters | 7 days | |
 
 When an outbox job is sent, its payload (rendered text and signed link, about 660 B) is replaced with `{}` in the same update, at no extra write.
 
 **Not deleted automatically:** orders, invoices, payments, refunds, consent events, audit logs, prescriptions, message history and campaign results. These are business or legal records. Their retention periods must come from the owner's advisor (docs/COMPLIANCE.md).
 
 ## Monitoring
-- The size from D1's own metadata (`meta.size_after`) is in the `get_storage_usage` op below (level `warning` at 60%, `critical` at 80%), and the daily housekeeping logs a warning from 60%. The admin dashboard no longer shows it.
+- The size from D1's own metadata (`meta.size_after`) is in the `get_storage_usage` op below (level `warning` at 60%, `critical` at 80%), and the daily housekeeping logs a warning from 60%. The admin dashboard shows a notice only from 60%.
 - MCP/admin op **`get_storage_usage`** returns size, approximate row counts (`MAX(id)`, so one read per table instead of `COUNT(*)`) and the retention table.
 - Above 60%, the daily housekeeping logs a warning. Set a Cloudflare notification on Workers errors or logs to get it by email.
-- Daily read and write usage: Cloudflare dashboard → D1 → database → Metrics.
+- Daily limits (100,000 Worker requests, 5 million rows read, 100,000 rows written): `services/usage.ts` counts them and the dashboard shows a notice from 60%; the cron logs a warning from 60% and an error from 80%. The counts are in `get_storage_usage` → `daily`. They are a floor, not exact: each isolate adds up in memory and writes every 100 requests or 5 minutes, and other Workers on the same Cloudflare account are not seen. On a paid plan set the variable `USAGE_LIMITS=off`.
+- Exact daily read and write usage: Cloudflare dashboard → D1 → database → Metrics.
 
 ## Rules for new code
 1. **Every query on a growing table must use an index.** Check with `EXPLAIN QUERY PLAN`: `SCAN <table>` on orders, messages, audit_logs, campaign_recipients or reminders is a bug. D1 bills every row a scan touches.

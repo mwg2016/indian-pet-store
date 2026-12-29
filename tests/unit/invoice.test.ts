@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { secureHeaders } from "hono/secure-headers";
 import { describe, expect, it } from "vitest";
 import { invoiceCsp, invoiceHtml } from "../../src/worker/services/invoice";
+import { gstinStateCode, gstSplit, stateCode } from "../../src/worker/lib/gst";
+import { INDIAN_STATES } from "../../src/web/store/checkout-utils";
 import { D1_FREE_LIMIT_MB, storageLimitBytes } from "../../src/worker/services/housekeeping";
 
 const order = {
@@ -44,6 +46,36 @@ describe("printable invoice", () => {
     });
     expect((await app.request("/api/json")).headers.get("Content-Security-Policy")).toBe("default-src 'none'");
     expect((await app.request("/api/invoice")).headers.get("Content-Security-Policy")).toBe(invoiceCsp("n1"));
+  });
+});
+
+describe("GST split on the invoice", () => {
+  const punjab = { ...store, state: "Punjab" };
+  it("knows every state the checkout offers, and other spellings", () => {
+    expect(INDIAN_STATES.filter((s) => !stateCode(s))).toEqual([]);
+    expect([stateCode("Jammu & Kashmir"), stateCode(" NEW DELHI "), stateCode("Your State"), stateCode("constructor"), stateCode(null)]).toEqual(["01", "07", null, null, null]);
+    expect([gstinStateCode("27AAPFU0939F1ZV"), gstinStateCode("99AAPFU0939F1ZV"), gstinStateCode("27")]).toEqual(["27", null, null]);
+  });
+  it("uses the GSTIN's state first, IGST across states, UTGST in a union territory", () => {
+    expect(gstSplit({ gstin: "27AAPFU0939F1ZV", state: "Punjab" }, "Maharashtra", false)).toEqual({ kind: "intra", local: "SGST" });
+    expect(gstSplit({ state: "Punjab" }, "Haryana", false)).toEqual({ kind: "inter" });
+    expect(gstSplit({ state: "Chandigarh" }, "Chandigarh", false)).toEqual({ kind: "intra", local: "UTGST" });
+    expect(gstSplit({ state: "Punjab" }, undefined, true)).toEqual({ kind: "intra", local: "SGST" });
+    expect(gstSplit({ state: "Your State" }, "Punjab", false)).toBeNull();
+  });
+  it("prints two halves that add up to the GST charged, or one IGST amount", () => {
+    const same = invoiceHtml(order, punjab, "n"); // 55,663 paise is odd: 278.31 + 278.32
+    expect(same).toMatch(/CGST[\s\S]*SGST[\s\S]*₹3,092\.37[\s\S]*₹278\.31[\s\S]*@ 9%[\s\S]*₹278\.32/);
+    expect(same).toContain("Place of supply: Punjab");
+    const other = invoiceHtml({ ...order, shipping_address: { ...order.shipping_address, state: "Haryana" } }, punjab, "n");
+    expect(other).toMatch(/IGST[\s\S]*₹556\.63<small> @ 18%/);
+    expect(other).not.toContain("CGST");
+  });
+  it("groups lines by rate and does not guess when the store's state is not set", () => {
+    const two = { ...order, items: [order.items[0], { ...order.items[0], tax_rate_bp: 500, line_tax_paise: 500, line_total_paise: 10500 }, order.items[0]] };
+    const html = invoiceHtml(two, punjab, "n");
+    expect(html).toMatch(/<td>5%<\/td><td class="num">₹100\.00<\/td>[\s\S]*@ 2\.5%[\s\S]*<td>18%<\/td><td class="num">₹6,184\.74/);
+    expect(invoiceHtml(order, { ...store, state: "Your State" }, "n")).not.toMatch(/CGST|IGST/);
   });
 });
 

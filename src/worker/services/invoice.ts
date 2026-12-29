@@ -6,6 +6,8 @@
  * so nothing here may use an inline style="" attribute or an onclick handler.
  */
 
+import { gstSplit } from "../lib/gst";
+
 const rs = (p: number) => `₹${(Number(p) / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 const esc = (v: unknown) => String(v ?? "").replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 
@@ -37,6 +39,9 @@ table{border-collapse:collapse}
 .totals td{padding:5px 8px}
 .totals td.num{padding-left:32px}
 .totals .grand td{padding-top:10px;border-top:2px solid #1b1f1d;font-size:16px;font-weight:700}
+.taxes{width:100%;margin-top:28px}
+.taxes th,.taxes td{padding:6px 8px;border-bottom:1px solid #e2e4e0;font-size:12px;text-align:left}
+.taxes th.num,.taxes td.num{text-align:right}
 .note{margin:32px 0 0;padding-top:14px;border-top:1px solid #e2e4e0;font-size:12px;color:#5f6662}
 @media (max-width:640px){.sheet{padding:24px 18px}.head{flex-direction:column}.doc{text-align:left}}
 @media print{@page{margin:14mm}body{background:#fff}.bar{display:none}.sheet{max-width:none;margin:0;padding:0;border:0;border-radius:0}}
@@ -47,6 +52,32 @@ export interface InvoiceStore {
   address: string;
   phone: string;
   gstin?: string;
+  state?: string;
+}
+
+const pct = (bp: number) => `${Number((bp / 100).toFixed(3))}%`;
+
+/** GST by rate, split into CGST + SGST/UTGST or IGST. Empty when a state is unknown or there is no GST. */
+function taxSummary(o: any, store: InvoiceStore): string {
+  const addr = o.shipping_address;
+  const split = gstSplit(store, addr?.state, !addr);
+  const byRate = new Map<number, { total: number; tax: number }>();
+  for (const i of o.items as any[]) {
+    const g = byRate.get(Number(i.tax_rate_bp)) ?? { total: 0, tax: 0 };
+    g.total += Number(i.line_total_paise);
+    g.tax += Number(i.line_tax_paise);
+    byRate.set(Number(i.tax_rate_bp), g);
+  }
+  if (!split || ![...byRate.values()].some((g) => g.tax > 0)) return "";
+  const cell = (bp: number, paise: number) => `<td class="num">${rs(paise)}<small> @ ${pct(bp)}</small></td>`;
+  const rows = [...byRate].sort(([a], [b]) => a - b).map(([bp, g]) => {
+    // Two halves that always add up to the GST charged, also when it is an odd number of paise.
+    const half = Math.floor(g.tax / 2);
+    return `<tr><td>${pct(bp)}</td><td class="num">${rs(g.total - g.tax)}</td>${split.kind === "intra" ? cell(bp / 2, half) + cell(bp / 2, g.tax - half) : cell(bp, g.tax)}</tr>`;
+  }).join("");
+  const heads = split.kind === "intra" ? ["CGST", split.local] : ["IGST"];
+  return `<table class="taxes"><thead><tr><th>GST rate</th><th class="num">Taxable value</th>${heads.map((h) => `<th class="num">${h}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>
+<div class="muted">Place of supply: ${addr ? esc(addr.state) : "Store pickup (seller's state)"}</div>`;
 }
 
 export function invoiceHtml(o: any, store: InvoiceStore, nonce: string): string {
@@ -86,6 +117,7 @@ export function invoiceHtml(o: any, store: InvoiceStore, nonce: string): string 
 <tr><td>Paid (${esc(o.payment_method)})</td><td class="num">${rs(o.amount_paid_paise)}</td></tr>
 ${o.amount_refunded_paise ? `<tr><td>Refunded</td><td class="num">${rs(o.amount_refunded_paise)}</td></tr>` : ""}
 </tbody></table>
+${taxSummary(o, store)}
 <p class="note">Prices include GST. Tax treatment and invoice format must be confirmed by the store's accountant before launch.</p>
 </main>
 <script nonce="${nonce}">document.getElementById("print").addEventListener("click", function () { window.print(); });</script>

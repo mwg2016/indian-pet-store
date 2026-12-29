@@ -32,19 +32,19 @@ const addr = { line1: "12 MG Road", city: "New Delhi", state: "Delhi", pincode: 
 async function main() {
   console.log(`Acceptance run against ${BASE}`);
   // ── Checkout / CRM ──
-  const c1 = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1, quantity: 1 }], customer: { name: "Test Guest", phone: phoneA }, fulfillment: "delivery", address: addr, payment_method: "cod", consents: { order_updates: true, reminders: true, marketing: true }, idempotency_key: `acc-${uniq}-1` });
+  const c1 = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1001, quantity: 1 }], customer: { name: "Test Guest", phone: phoneA }, fulfillment: "delivery", address: addr, payment_method: "cod", consents: { order_updates: true, reminders: true, marketing: true }, idempotency_key: `acc-${uniq}-1` });
   check("Guest without email can place a COD order", c1.status === 201 && c1.json.status === "placed", c1.json);
-  const c1dup = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1, quantity: 1 }], customer: { name: "Test Guest", phone: phoneA }, fulfillment: "delivery", address: addr, payment_method: "cod", idempotency_key: `acc-${uniq}-1` });
+  const c1dup = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1001, quantity: 1 }], customer: { name: "Test Guest", phone: phoneA }, fulfillment: "delivery", address: addr, payment_method: "cod", idempotency_key: `acc-${uniq}-1` });
   check("Retried checkout (same key) does not duplicate the order", c1dup.json.order_number === c1.json.order_number && c1dup.json.duplicate === true, c1dup.json);
-  const c2 = await req("POST", "/api/store/checkout", { items: [{ variant_id: 7, quantity: 1 }], customer: { name: "Test G.", phone: `+91 ${phoneA.slice(0, 5)} ${phoneA.slice(5)}` }, fulfillment: "pickup", payment_method: "cod", idempotency_key: `acc-${uniq}-2` });
+  const c2 = await req("POST", "/api/store/checkout", { items: [{ variant_id: 4001, quantity: 1 }], customer: { name: "Test G.", phone: `+91 ${phoneA.slice(0, 5)} ${phoneA.slice(5)}` }, fulfillment: "pickup", payment_method: "cod", idempotency_key: `acc-${uniq}-2` });
   check("Second order with differently formatted phone is accepted", c2.status === 201, c2.json);
-  const badPin = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1, quantity: 1 }], customer: { name: "Xavier Test", phone: "9000000001" }, fulfillment: "delivery", address: { ...addr, pincode: "999999" }, payment_method: "cod", idempotency_key: `acc-${uniq}-3` });
+  const badPin = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1001, quantity: 1 }], customer: { name: "Xavier Test", phone: "9000000001" }, fulfillment: "delivery", address: { ...addr, pincode: "999999" }, payment_method: "cod", idempotency_key: `acc-${uniq}-3` });
   check("Invalid PIN code rejected", badPin.status === 400 && /PIN/.test(badPin.json.error?.message), badPin.json);
-  const badCoupon = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1, quantity: 1 }], customer: { name: "Xavier Test", phone: "9000000001" }, fulfillment: "pickup", payment_method: "cod", coupon_code: "NOPE", idempotency_key: `acc-${uniq}-4` });
+  const badCoupon = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1001, quantity: 1 }], customer: { name: "Xavier Test", phone: "9000000001" }, fulfillment: "pickup", payment_method: "cod", coupon_code: "NOPE", idempotency_key: `acc-${uniq}-4` });
   check("Invalid coupon rejected", badCoupon.status === 400 && /coupon/i.test(badCoupon.json.error?.message), badCoupon.json);
-  const badPhone = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1, quantity: 1 }], customer: { name: "Xavier Test", phone: "12345" }, fulfillment: "pickup", payment_method: "cod", idempotency_key: `acc-${uniq}-5` });
+  const badPhone = await req("POST", "/api/store/checkout", { items: [{ variant_id: 1001, quantity: 1 }], customer: { name: "Xavier Test", phone: "12345" }, fulfillment: "pickup", payment_method: "cod", idempotency_key: `acc-${uniq}-5` });
   check("Invalid phone rejected", badPhone.status === 400, badPhone.json);
-  const regulated = await req("POST", "/api/store/cart/quote", { items: [{ variant_id: 18, quantity: 1 }], fulfillment: "pickup" });
+  const regulated = await req("POST", "/api/store/cart/quote", { items: [{ variant_id: 13001, quantity: 1 }], fulfillment: "pickup" });
   check("Unclassified medicine blocked from checkout", regulated.json.valid === false && regulated.json.lines?.[0]?.error, regulated.json.errors);
 
   // ── Admin session ──
@@ -82,12 +82,12 @@ async function main() {
   const o1 = (await op("get_order", { order_number: c1.json.order_number })).json.result;
   const bad = await op("update_order_status", { order_id: o1.id, to_status: "delivered" });
   check("Invalid transition (placed → delivered) refused", bad.status === 409 && bad.json.error?.code === "INVALID_TRANSITION", bad.json);
-  const stockBefore = (await op("get_product", { id: 1 })).json.result.variants.find((x) => x.id === 1);
+  const stockBefore = (await op("get_product", { id: 1 })).json.result.variants.find((x) => x.id === 1001);
   for (const s of ["confirmed", "processing", "out_for_delivery", "delivered"]) {
     const r = await op("update_order_status", { order_id: o1.id, to_status: s, note: `acceptance → ${s}` });
     check(`Transition to ${s}`, r.status === 200 && r.json.result?.order?.status === s, r.json);
   }
-  const stockAfter = (await op("get_product", { id: 1 })).json.result.variants.find((x) => x.id === 1);
+  const stockAfter = (await op("get_product", { id: 1 })).json.result.variants.find((x) => x.id === 1001);
   check("Stock committed exactly once on confirm (on_hand −1, reserved −1)", stockAfter.stock_on_hand === stockBefore.stock_on_hand - 1 && stockAfter.stock_reserved === stockBefore.stock_reserved - 1, { stockBefore, stockAfter });
   const o1d = (await op("get_order", { order_id: o1.id })).json.result;
   check("Status timeline records actor/time/note for each step", o1d.history.length === 5 && o1d.history.every((h) => h.actor_label && h.created_at), o1d.history);
@@ -119,13 +119,13 @@ async function main() {
 
   // Cancel releases reservation
   const o2 = (await op("get_order", { order_number: c2.json.order_number })).json.result;
-  const vBefore = (await op("get_product", { id: 4 })).json.result.variants.find((x) => x.id === 7);
+  const vBefore = (await op("get_product", { id: 4 })).json.result.variants.find((x) => x.id === 4001);
   await op("update_order_status", { order_id: o2.id, to_status: "cancelled", note: "customer request" });
-  const vAfter = (await op("get_product", { id: 4 })).json.result.variants.find((x) => x.id === 7);
+  const vAfter = (await op("get_product", { id: 4 })).json.result.variants.find((x) => x.id === 4001);
   check("Cancelled order releases reserved stock", vAfter.stock_reserved === vBefore.stock_reserved - 1 && vAfter.stock_on_hand === vBefore.stock_on_hand, { vBefore, vAfter });
 
   // Staff/phone order
-  const staffOrder = await op("create_order", { customer: { name: "Walk-in Ravi", phone: "9811122233" }, items: [{ variant_id: 10, quantity: 2 }], fulfillment: "pickup", payment_method: "cash", mark_paid: true, source: "walkin" });
+  const staffOrder = await op("create_order", { customer: { name: "Walk-in Ravi", phone: "9811122233" }, items: [{ variant_id: 6001, quantity: 2 }], fulfillment: "pickup", payment_method: "cash", mark_paid: true, source: "walkin" });
   check("Admin can create a walk-in order through the same backend", staffOrder.json.result?.order?.source === "walkin" && staffOrder.json.result?.order?.payment_status === "paid", staffOrder.json);
 
   // ── Consent / STOP ──

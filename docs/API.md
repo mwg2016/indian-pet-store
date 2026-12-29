@@ -116,6 +116,7 @@ Behaviour:
 
 | Path | Purpose |
 |---|---|
+| `GET /c/:slug` | Category page: the SPA shell with server-injected title, description, canonical URL (without filters), breadcrumb and product-list JSON-LD. Unknown category: 404. |
 | `GET /product/:slug` (`/p/:slug` redirects here) | The SPA shell with server-injected title, description, Open Graph tags, canonical URL and Product JSON-LD (price in INR, availability). |
 | `GET /sitemap.xml`, `GET /robots.txt` | Generated from published, non-regulated products and categories. `/admin`, `/api`, `/order` and `/account` are disallowed in production. Non-production environments disallow everything. |
 | `GET /media/*` | Older product photos still kept in D1 (`stored_files`, public area only), edge-cached and immutable. New photos are on GitHub. |

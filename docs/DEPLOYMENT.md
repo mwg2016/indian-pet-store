@@ -139,7 +139,7 @@ How payments are handled:
    - `payment_received` (utility)
    - `replenishment_reminder` (utility or marketing; see the compliance notes)
    - `weekend_offer` (marketing)
-   - `login_code` (authentication)
+   - `login_code` (authentication, with a **Copy code** button)
 
    After Meta approves each one, set its status to *approved* in the admin panel. Only approved templates are ever sent.
 4. Set `WHATSAPP_PROVIDER=meta` (the production default) and the `WA_*` secrets.

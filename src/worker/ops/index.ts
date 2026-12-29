@@ -11,6 +11,7 @@ import * as customers from "../services/customers";
 import * as delivery from "../services/delivery";
 import * as discounts from "../services/discounts";
 import * as housekeeping from "../services/housekeeping";
+import { dailyUsage } from "../services/usage";
 import * as inventory from "../services/inventory";
 import * as messaging from "../services/messaging";
 import * as orders from "../services/orders";
@@ -537,12 +538,13 @@ export const OPS = {
     run: (ctx) => reports.adminBadges(ctx),
   }),
   get_storage_usage: op({
-    title: "Database storage usage", domain: "reports", write: false,
-    description: "Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, and the automatic retention periods for operational data.",
+    title: "Storage and daily usage", domain: "reports", write: false,
+    description: "Database size against the plan's storage limit (DB_STORAGE_LIMIT_MB; on D1 the Free plan's 500 MB when unset, on PostgreSQL no percentage when unset), approximate row counts of the fast-growing tables, the automatic retention periods for operational data, and today's Worker requests and database rows read/written against the free plan's daily limits (`daily`, approximate, day in UTC).",
     input: z.object({}),
-    run: (ctx) => {
+    run: async (ctx) => {
       requirePerm(ctx, "reports:read");
-      return housekeeping.storageUsage(ctx.db, ctx.env.DB_STORAGE_LIMIT_MB);
+      const [storage, daily] = await Promise.all([housekeeping.storageUsage(ctx.db, ctx.env.DB_STORAGE_LIMIT_MB), dailyUsage(ctx.db, ctx.env.USAGE_LIMITS)]);
+      return { ...storage, daily };
     },
   }),
   get_dashboard: op({

@@ -52,6 +52,9 @@ export interface Env {
   GITHUB_TOKEN?: string; // secret: fine-grained token, "Contents: Read and write" on the images repository only
   GITHUB_API_URL?: string; // default https://api.github.com
 
+  /** "off" on a paid Cloudflare plan: no warnings about the free plan's daily limits (services/usage.ts). */
+  USAGE_LIMITS?: string;
+
   // Turnstile (abuse-prone public forms)
   TURNSTILE_SITE_KEY?: string;
   TURNSTILE_SECRET_KEY?: string;

@@ -639,7 +639,6 @@ function Neighbourhood({ config }: { config: StoreConfig | null }) {
 
 /** The store's own answers, as the owner wrote them. */
 const FAQ: Array<[string, string]> = [
-  ["Are Animeal, Goodman Chemist and Goodman Vetcare the same business?", "Yes. Animeal.in is the online store of Goodman Chemist, a pet store in Parel, Mumbai since 1989. Both are run by Goodman Vetcare Pvt. Ltd., which also runs our stores in Mahim and Seawoods (Navi Mumbai)."],
   ["Can I order on WhatsApp?", "Yes. Send a photo or a list of what you need to +91 90041 57093 on WhatsApp. We’ll reply with the price and delivery time, and you can pay online or choose cash on delivery."],
   ["How fast do you deliver?", "Within 24 hours across Mumbai, Thane and Navi Mumbai, and in 3–4 working days to the rest of India."],
   ["Where are your stores?", "Parel (Dr SS Rao Marg, behind K.E.M. Hospital, Mumbai 400012, open 24 hours), Mahim (Shop No. 5, Matoshree Tower, P.T. Road, Mahim West, Mumbai 400016, near Shivaji Park, open 10 AM to 10 PM) and Seawoods (Shop No. 7, Plot No. 1, Ramtirth Apartment, Sector 44A, Seawoods West, Navi Mumbai 400706, open 10 AM to 10 PM)."],
