@@ -244,6 +244,8 @@ export interface OrderView {
     line_total_paise: number;
     medicine_class: MedicineClass;
     is_gift: number;
+    /** The product's photo as it is now; null when it has none. */
+    image_url: string | null;
   }[];
   history: { to_status: string; created_at: string }[];
 }

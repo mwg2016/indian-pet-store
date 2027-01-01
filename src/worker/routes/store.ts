@@ -60,7 +60,7 @@ store.get("/pincode/:pin", async (c) => {
   return c.json(z);
 });
 
-/** Counts a visit by area (daily totals only). Never fails for the visitor: it is not part of shopping. */
+/** Counts a visit from outside the delivery zones by PIN code (totals only). Never fails for the visitor: it is not part of shopping. */
 store.post("/visit", async (c) => {
   try {
     await recordVisit(c.env.DB, await readJson<{ pincode?: unknown }>(c, 1024), (c.req.raw as { cf?: Record<string, unknown> }).cf, c.req.header("user-agent"));

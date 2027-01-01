@@ -14,14 +14,17 @@ function firstTime(key: string): boolean {
   }
 }
 
+/** Counts a PIN code the customer entered, once per session. The server keeps it only when no delivery zone covers it. */
+export function countPin(pincode: string) {
+  if (PIN_RE.test(pincode) && firstTime(`ps_visit_${pincode}`)) storeApi.post("/visit", { pincode }).catch(() => {});
+}
+
 /** Counts this session once by area, and once per PIN code the customer entered (admin: Visitor areas). */
 export function VisitCounter() {
   const { pincode } = useCart().meta;
   useEffect(() => {
     if (firstTime("ps_visit")) storeApi.post("/visit", {}).catch(() => {});
   }, []);
-  useEffect(() => {
-    if (PIN_RE.test(pincode) && firstTime(`ps_visit_${pincode}`)) storeApi.post("/visit", { pincode }).catch(() => {});
-  }, [pincode]);
+  useEffect(() => countPin(pincode), [pincode]);
   return null;
 }

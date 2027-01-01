@@ -489,9 +489,13 @@ function ItemRow({ item: i }: { item: any }) {
   return (
     <li className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-3 last:border-b-0">
       <span className="flex h-[52px] w-[52px] flex-none items-center justify-center rounded-[10px] border border-line bg-tile p-1">
-        <span className="w-[34px]">
-          <Pack {...look} title={i.product_name} size={i.variant_title} rx={i.medicine_class === "prescription"} />
-        </span>
+        {i.image_url ? (
+          <img src={i.image_url} alt="" width={42} height={42} loading="lazy" decoding="async" className="block h-[42px] w-[42px] object-contain mix-blend-multiply" />
+        ) : (
+          <span className="w-[34px]">
+            <Pack {...look} title={i.product_name} size={i.variant_title} rx={i.medicine_class === "prescription"} />
+          </span>
+        )}
       </span>
       <span className="flex min-w-0 flex-[1_1_200px] flex-col gap-1">
         <Link to={`/admin/products/${i.product_id}`} className="font-semibold text-ink underline-offset-4 hover:underline">

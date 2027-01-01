@@ -562,9 +562,9 @@ export const OPS = {
   }),
   get_visitor_areas: op({
     title: "Visitor areas", domain: "reports", write: false,
-    description: "Storefront visits per area between two IST dates. `network`: PIN code/city guessed from the internet connection (approximate, often wrong on mobile data). `entered`: PIN codes visitors typed. With orders placed for each PIN code and whether a delivery zone covers it.",
-    input: z.object({ from_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
-    run: (ctx, i) => visitors.visitorAreas(ctx, i),
+    description: "PIN codes outside every active delivery zone that the storefront was opened from, busiest first. `visits`: guessed from the internet connection (approximate, often wrong on mobile data). `pin_checks`: times a visitor typed the PIN code. Visits from inside a zone are not stored; covers_all_india = true means none can be outside.",
+    input: z.object({}),
+    run: (ctx) => visitors.visitorAreas(ctx),
   }),
   get_inventory_report: op({
     title: "Inventory report", domain: "reports", write: false,

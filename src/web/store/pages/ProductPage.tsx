@@ -51,7 +51,7 @@ export default function ProductPage() {
 
 function ProductView({ p }: { p: ProductDetail }) {
   const { config } = useStoreData();
-  const { add, lines, announce } = useCart();
+  const { add, lines } = useCart();
   const maxQty = config?.checkout.max_qty_per_line ?? MAX_LINE_QTY;
 
   const [variantId, setVariantId] = useState<number | null>(() => (p.variants.find((v) => v.in_stock) ?? p.variants[0])?.id ?? null);
@@ -91,14 +91,12 @@ function ProductView({ p }: { p: ProductDetail }) {
     setQty(Math.max(1, Math.min(v, Math.max(1, remainingQty))));
     setAdded(null);
   };
-  const addToCart = (fromBar = false) => {
+  const addToCart = () => {
     if (!variant || !canBuy) return;
     const n = Math.min(qty, remainingQty);
     add({ variant_id: variant.id, quantity: n, snapshot: { name: p.name, slug: p.slug, title: variant.title, price_paise: variant.price_paise, image: p.images[0]?.url ?? null } }, maxQty);
     setAdded({ n, title: variant.title });
     setQty(1);
-    // The confirmation is off screen when adding from the phone buy bar: use the cart toast too.
-    if (fromBar) announce(`Added ${n} × ${p.name} (${variant.title}) to cart`);
   };
 
   // Phones: a slim buy bar appears once the main "Add to cart" button has scrolled out of view,
@@ -393,7 +391,7 @@ function ProductView({ p }: { p: ProductDetail }) {
             <div className="truncate text-[14px] text-ink-soft">{variant.title}</div>
             <div className="text-[20px] font-semibold">{rupees(variant.price_paise)}</div>
           </div>
-          <button type="button" onClick={() => addToCart(true)} disabled={!canBuy} className="h-12 rounded-[4px] bg-green px-6 text-[15px] font-semibold text-white hover:bg-green-deep disabled:cursor-not-allowed disabled:bg-sage disabled:text-ink-soft">
+          <button type="button" onClick={() => addToCart()} disabled={!canBuy} className="h-12 rounded-[4px] bg-green px-6 text-[15px] font-semibold text-white hover:bg-green-deep disabled:cursor-not-allowed disabled:bg-sage disabled:text-ink-soft">
             {canBuy ? (qty > 1 ? `Add ${Math.min(qty, remainingQty)} to cart` : "Add to cart") : ctaLabel}
           </button>
         </div>

@@ -287,6 +287,8 @@ export function RefundModal({ order, open, onClose, onDone }: { order: Order; op
       setDone(r.result ?? r);
     } catch (e) {
       setError(describeError(e));
+      // A failed request is closed on the server: go back to the form, so the next try makes a new one.
+      if (e instanceof ApiError) setPreview(null);
     } finally {
       setBusy(false);
     }

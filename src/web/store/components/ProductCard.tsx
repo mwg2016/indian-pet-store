@@ -92,7 +92,6 @@ export function ProductCard({ p, eager = false }: { p: ProductSummary; eager?: b
   const out = !p.in_stock;
   const notOnline = NOT_ONLINE.includes(p.medicine_class ?? "");
   const needsRx = p.medicine_class === "prescription";
-  const inCart = lines.reduce((n, l) => (l.snapshot?.slug === p.slug ? n + l.quantity : n), 0);
   const fewLeft = !out && !!p.few_left;
 
   const prefetch = () => {
@@ -114,7 +113,6 @@ export function ProductCard({ p, eager = false }: { p: ProductSummary; eager?: b
       const have = lines.find((l) => l.variant_id === v.id)?.quantity ?? 0;
       if (have >= maxQty) return announce(`You already have ${have} × ${d.name} in your cart, the most for one order`);
       add({ variant_id: v.id, quantity: 1, snapshot: { name: d.name, slug: d.slug, title: v.title, price_paise: v.price_paise, image: d.images[0]?.url ?? null } }, maxQty);
-      announce(`Added 1 × ${d.name} (${v.title}) to cart`);
     } catch (e) {
       announce(`Couldn't add to cart. ${errorMessage(e)}`);
     } finally {
@@ -122,7 +120,7 @@ export function ProductCard({ p, eager = false }: { p: ProductSummary; eager?: b
     }
   };
 
-  const label = needsRx ? "Add prescription" : notOnline ? "See details" : busy ? "Adding…" : inCart ? `Added (${inCart})` : "Add to cart";
+  const label = needsRx ? "Add prescription" : notOnline ? "See details" : busy ? "Adding…" : "Add to cart";
 
   return (
     <article className="flex h-full flex-col gap-3.5 text-[15px] leading-[1.45] text-ink">
@@ -153,7 +151,7 @@ export function ProductCard({ p, eager = false }: { p: ProductSummary; eager?: b
           onPointerEnter={prefetch}
           onFocus={prefetch}
           aria-busy={busy || undefined}
-          className={`h-11 rounded-[6px] border px-3 font-semibold transition-colors motion-reduce:transition-none ${inCart ? "border-green bg-green text-white hover:bg-green-deep" : "border-green bg-white text-green hover:bg-green-soft"} ${busy ? "cursor-progress opacity-70" : ""}`}
+          className={`h-11 rounded-[6px] border px-3 font-semibold transition-colors motion-reduce:transition-none border-green bg-white text-green hover:bg-green-soft ${busy ? "cursor-progress opacity-70" : ""}`}
         >
           {label}
           <span className="sr-only">: {p.name}</span>

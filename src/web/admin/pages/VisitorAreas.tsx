@@ -1,69 +1,49 @@
-import { useState } from "react";
+import { Link } from "react-router";
 import { adminApi } from "../../lib/api";
-import { DataTable, ErrorBanner, Notice, PageHeader, Spinner, Stat, Tabs, useAsync } from "../ui";
-import { addDaysToDate, Section, todayIst } from "./_ops/common";
+import { istDateTime } from "../../lib/format";
+import { DataTable, ErrorBanner, Notice, PageHeader, Spinner, Stat, useAsync } from "../ui";
+import { Section } from "./_ops/common";
 
-interface Area { pincode: string; city: string; state: string; visits: number; orders: number; delivers: boolean | null }
-interface Result { total_visits: number; total_pin_checks: number; network: Area[]; entered: Area[] }
+interface Area { pincode: string; city: string; state: string; visits: number; pin_checks: number; first_seen_at: string; last_seen_at: string }
+interface Result { covers_all_india: boolean; total_visits: number; total_pin_checks: number; areas: Area[] }
 
-const DAYS = { "1": "Today", "7": "7 days", "30": "30 days", "90": "90 days" } as const;
-type Range = keyof typeof DAYS;
-
-const delivery = (a: Area) => (a.delivers == null ? <span className="text-muted">PIN not known</span> : a.delivers ? "Yes" : <strong className="font-semibold text-red-text">No</strong>);
-
-/** Where the website is opened from (services/visitors.ts): detected areas, and PIN codes customers typed. */
+/** PIN codes outside the active delivery zones that the website is opened from (services/visitors.ts). */
 export default function VisitorAreas() {
-  const [range, setRange] = useState<Range>("30");
-  const today = todayIst();
-  const { data, error, loading, reload } = useAsync(
-    () => adminApi.op<Result>("get_visitor_areas", { from_day: addDaysToDate(today, 1 - Number(range)), to_day: today }),
-    [range, today],
-  );
+  const { data, error, loading, reload } = useAsync(() => adminApi.op<Result>("get_visitor_areas", {}), []);
   return (
     <div>
-      <PageHeader title="Visitor areas" description="Which areas your website is opened from. Each browser session counts once. Days are in IST." />
-      <Tabs<Range> value={range} onChange={setRange} tabs={(Object.keys(DAYS) as Range[]).map((value) => ({ value, label: DAYS[value] }))} />
+      <PageHeader title="Visitor areas" description="PIN codes outside your delivery zones where people open your website. Visits from inside an enabled zone are not saved." />
       <ErrorBanner error={error} onRetry={reload} />
       {!data ? (
         loading && <Spinner />
       ) : (
-        <div className="flex flex-col gap-6" aria-busy={loading}>
-          <div className="grid gap-4 sm:grid-cols-2">
+        <>
+          {data.covers_all_india && (
+            <Notice tone="warn">
+              Your enabled delivery zones cover all of India, so no PIN code is outside them and nothing is saved here. To see new areas, switch off the all-India zone in{" "}
+              <Link to="/admin/delivery" className="font-semibold underline underline-offset-4">Delivery zones</Link> and list only the PIN codes you deliver to.
+            </Notice>
+          )}
+          <div className="mb-6 grid gap-4 sm:grid-cols-3">
+            <Stat label="PIN codes outside your zones" value={data.areas.length} />
             <Stat label="Website visits" value={data.total_visits} />
-            <Stat label="PIN codes entered by customers" value={data.total_pin_checks} />
+            <Stat label="Times a PIN code was entered" value={data.total_pin_checks} />
           </div>
-          <Section title="Areas detected automatically (approximate)">
-            <Notice tone="info">Estimated from the visitor's internet connection. On mobile data it often shows another city, so use it as a rough guide.</Notice>
+          <Section title="Areas outside your zones" description="Visits are estimated from the internet connection and can show another city on mobile data. PIN codes entered by customers are exact.">
             <DataTable<Area>
-              resetKey={range}
-              rows={data.network}
-              rowKey={(a) => `${a.pincode}|${a.city}|${a.state}`}
-              empty="No visits in this period"
-              columns={[
-                { key: "pincode", header: "PIN code", render: (a) => a.pincode || <span className="font-normal text-muted">Not known</span> },
-                { key: "city", header: "City", render: (a) => a.city || "Not known" },
-                { key: "state", header: "State", render: (a) => a.state || "Not known" },
-                { key: "visits", header: "Visits" },
-                { key: "orders", header: "Orders from this PIN" },
-                { key: "delivers", header: "We deliver", render: delivery },
-              ]}
-            />
-          </Section>
-          <Section title="PIN codes entered by customers" description="Typed by the customer to check delivery, so these are exact.">
-            <DataTable<Area>
-              resetKey={range}
-              rows={data.entered}
+              rows={data.areas}
               rowKey={(a) => a.pincode}
-              empty="No PIN codes entered in this period"
+              empty="No visits from outside your delivery zones yet"
               columns={[
                 { key: "pincode", header: "PIN code" },
+                { key: "city", header: "City", render: (a) => [a.city, a.state].filter(Boolean).join(", ") || <span className="text-muted">Not known</span> },
                 { key: "visits", header: "Visits" },
-                { key: "orders", header: "Orders from this PIN" },
-                { key: "delivers", header: "We deliver", render: delivery },
+                { key: "pin_checks", header: "Entered by customers" },
+                { key: "last_seen_at", header: "Last opened", render: (a) => istDateTime(a.last_seen_at) },
               ]}
             />
           </Section>
-        </div>
+        </>
       )}
     </div>
   );

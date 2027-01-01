@@ -939,14 +939,11 @@ Gross/net sales (refunds separate), orders, AOV, new vs returning, top products/
 
 ### `get_visitor_areas` — Visitor areas
 
-Storefront visits per area between two IST dates. `network`: PIN code/city guessed from the internet connection (approximate, often wrong on mobile data). `entered`: PIN codes visitors typed. With orders placed for each PIN code and whether a delivery zone covers it.
+PIN codes outside every active delivery zone that the storefront was opened from, busiest first. `visits`: guessed from the internet connection (approximate, often wrong on mobile data). `pin_checks`: times a visitor typed the PIN code. Visits from inside a zone are not stored; covers_all_india = true means none can be outside.
 
 *read-only* · needs `reports:read` (scope: `reports.read`)
 
-| Argument | Type | Required | Notes |
-|---|---|---|---|
-| `from_day` | string | yes |  |
-| `to_day` | string | yes |  |
+_No arguments._
 
 ### `get_inventory_report` — Inventory report
 

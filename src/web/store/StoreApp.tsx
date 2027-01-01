@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Spinner } from "./components/bits";
+import { CartDrawer } from "./components/CartDrawer";
 import { Layout } from "./components/Layout";
 import { VisitCounter } from "./components/VisitCounter";
 import { CartProvider } from "./cart";
@@ -44,6 +45,7 @@ export default function StoreApp() {
             </Routes>
           </Suspense>
         </Layout>
+        <CartDrawer />
       </CartProvider>
     </StoreDataProvider>
   );

@@ -241,7 +241,11 @@ export default function OrderPage() {
                 return (
                   <li key={i} className="flex items-center gap-[18px]">
                     <div className="flex aspect-[84/104] w-[84px] flex-none items-center justify-center rounded-[4px] bg-mist p-2.5">
-                      <Pack {...look} title={it.product_name} size={it.variant_title} rx={it.medicine_class === "prescription"} />
+                      {it.image_url ? (
+                        <img src={it.image_url} alt="" width={64} height={84} loading="lazy" decoding="async" className="block h-full w-full object-contain mix-blend-multiply" />
+                      ) : (
+                        <Pack {...look} title={it.product_name} size={it.variant_title} rx={it.medicine_class === "prescription"} />
+                      )}
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-[15px]">
                       <span className="text-[16px] font-medium">{it.product_name}</span>

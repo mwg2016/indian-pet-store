@@ -7,6 +7,7 @@ import { AppError, blocked, conflict, invalid, mapDbError, notFound } from "../l
 import { maskPhone, normalizePhone } from "../lib/phone";
 import { addMinutes, nowIso } from "../lib/time";
 import { addressLineProblem } from "../../shared/address";
+import { photoUrl } from "../../shared/photos";
 import { AddressInput, findOrCreateCustomer, recordConsent } from "./customers";
 import { orderLink, orderNotificationStmts } from "./messaging";
 import { buildQuote, CartItem, type Quote } from "./pricing";
@@ -485,7 +486,7 @@ export async function getOrder(ctx: Ctx, ref: { order_id?: number; order_number?
   requirePerm(ctx, "orders:read");
   const o = await loadOrder(ctx.db, ref);
   const [items, history, notes, payments, refunds, prescriptions, discounts] = await Promise.all([
-    all(ctx.db, "SELECT * FROM order_items WHERE order_id = ? ORDER BY id", o.id),
+    all<any>(ctx.db, "SELECT i.*, p.primary_image_url AS image_url FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id", o.id),
     all(ctx.db, "SELECT seq, from_status, to_status, actor_type, actor_label, note, created_at FROM order_events WHERE order_id = ? AND kind = 'status' ORDER BY seq", o.id),
     all(ctx.db, ORDER_NOTES_SQL, o.id),
     all(ctx.db, "SELECT id, provider, provider_order_id, provider_payment_id, amount_paise, status, method, collected_by, collected_at, error_description, created_at FROM payments WHERE order_id = ? ORDER BY id", o.id),
@@ -493,7 +494,7 @@ export async function getOrder(ctx: Ctx, ref: { order_id?: number; order_number?
     all(ctx.db, "SELECT id, content_type, size_bytes, uploaded_at, reviewed_by, reviewed_at, review_note FROM prescriptions WHERE order_id = ?", o.id),
     all(ctx.db, "SELECT code, amount_paise, released_at FROM discount_redemptions WHERE order_id = ?", o.id),
   ]);
-  return { ...presentOrder(ctx, o), items, history, notes, payments, refunds, prescriptions, discounts };
+  return { ...presentOrder(ctx, o), items: items.map((i) => ({ ...i, image_url: photoUrl(i.image_url) })), history, notes, payments, refunds, prescriptions, discounts };
 }
 
 // ── Transitions ──
@@ -652,7 +653,8 @@ export async function publicOrderView(env: Env, orderNumber: string) {
   const o = await first<any>(env.DB, "SELECT * FROM orders WHERE order_number = ?", orderNumber);
   if (!o) return null;
   const [items, history, rx] = await Promise.all([
-    all(env.DB, "SELECT product_name, variant_title, quantity, unit_price_paise, line_discount_paise, line_total_paise, medicine_class, is_gift FROM order_items WHERE order_id = ?", o.id),
+    all<any>(env.DB, `SELECT i.product_name, i.variant_title, i.quantity, i.unit_price_paise, i.line_discount_paise, i.line_total_paise, i.medicine_class, i.is_gift, p.primary_image_url AS image_url
+                       FROM order_items i LEFT JOIN products p ON p.id = i.product_id WHERE i.order_id = ? ORDER BY i.id`, o.id),
     all(env.DB, "SELECT to_status, created_at FROM order_events WHERE order_id = ? AND kind = 'status' ORDER BY seq", o.id),
     first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM prescriptions WHERE order_id = ?", o.id),
   ]);
@@ -680,7 +682,7 @@ export async function publicOrderView(env: Env, orderNumber: string) {
     placed_at: o.placed_at,
     delivered_at: o.delivered_at,
     payment_expires_at: o.status === "pending_payment" ? o.payment_expires_at : null,
-    items,
+    items: items.map((i) => ({ ...i, image_url: photoUrl(i.image_url) })),
     history,
   };
 }

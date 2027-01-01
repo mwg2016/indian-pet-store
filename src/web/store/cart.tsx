@@ -23,12 +23,16 @@ interface CartState {
   lines: CartLine[];
   meta: CartMeta;
   count: number;
+  /** Adds to the cart and opens the side cart. */
   add: (line: CartLine, maxQty?: number) => void;
   setQty: (variantId: number, qty: number) => void;
   remove: (variantId: number) => void;
   clear: () => void;
   setMeta: (patch: Partial<CartMeta>) => void;
   announce: (message: string) => void;
+  message: string;
+  drawerOpen: boolean;
+  closeDrawer: () => void;
 }
 
 const CART_KEY = "ps_cart_v1";
@@ -58,6 +62,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [lines, setLines] = useState<CartLine[]>(() => sanitize(read(CART_KEY, [])));
   const [meta, setMetaState] = useState<CartMeta>(() => ({ pincode: "", coupon: "", fulfillment: "delivery", ...read<Partial<CartMeta>>(META_KEY, {}) }));
   const [message, setMessage] = useState("");
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const msgTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
@@ -98,7 +103,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       next[i] = { ...next[i], quantity: Math.min(next[i].quantity + line.quantity, maxQty), snapshot: line.snapshot ?? next[i].snapshot };
       return next;
     });
+    setDrawerOpen(true);
   }, []);
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
   const setQty = useCallback((variantId: number, qty: number) => {
     setLines((cur) => (qty <= 0 ? cur.filter((l) => l.variant_id !== variantId) : cur.map((l) => (l.variant_id === variantId ? { ...l, quantity: Math.min(qty, 100) } : l))));
@@ -114,7 +121,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const count = useMemo(() => lines.reduce((s, l) => s + l.quantity, 0), [lines]);
 
   return (
-    <Ctx.Provider value={{ lines, meta, count, add, setQty, remove, clear, setMeta, announce }}>
+    <Ctx.Provider value={{ lines, meta, count, add, setQty, remove, clear, setMeta, announce, message, drawerOpen, closeDrawer }}>
       {children}
       <div className="sr-only" role="status" aria-live="polite">{message}</div>
       {message && (

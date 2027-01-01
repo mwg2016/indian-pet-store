@@ -5,6 +5,7 @@ import { useCart } from "../cart";
 import { useStoreData } from "../config";
 import { errorMessage, PIN_RE } from "../hooks";
 import type { PincodeResult } from "../types";
+import { countPin } from "./VisitCounter";
 
 /** One short sentence about a zone: its delivery time, fee and cash on delivery. */
 export function zoneSummary(zone: NonNullable<PincodeResult["zone"]>, codEnabled: boolean): string {
@@ -47,6 +48,8 @@ export function PinChecker({ compact = false, className = "", label = "Check del
         setResult(r);
         setChecked(value);
         if (r.serviceable) setMeta({ pincode: value });
+        // Not remembered for checkout, but the shop wants to know where it is asked to deliver (admin: Visitor areas).
+        else countPin(value);
       } catch (e) {
         if (my === seq.current) setErr(errorMessage(e));
       } finally {

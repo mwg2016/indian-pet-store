@@ -249,7 +249,8 @@ export async function confirmRefund(ctx: Ctx, input: { approval_token?: string; 
     let providerRefundId: string | null = null;
     let status = "processed";
     if (p.method === "razorpay") {
-      const r = await createRefund(ctx.env, p.provider_payment_id, p.amount_paise, { order_number: o.order_number, reason: p.reason.slice(0, 200) }, `rf_${claim.row.id}`);
+      // Razorpay refuses a receipt it has seen before. Request ids alone repeat when two databases share one account.
+      const r = await createRefund(ctx.env, p.provider_payment_id, p.amount_paise, { order_number: o.order_number, reason: p.reason.slice(0, 200) }, `rf_${o.order_number}_${claim.row.id}`);
       providerRefundId = r.id;
       status = r.status === "processed" ? "processed" : "pending";
     }

@@ -54,12 +54,15 @@ async function load(ctx: Ctx, by: { token?: string; id?: number }) {
   return row;
 }
 
+const closedMessage = (status: string) =>
+  status === "failed" ? "This request was already tried and failed, so it is closed. Create a new request to try again" : `This request is already ${status}`;
+
 /** Admin UI: a human approves or rejects a pending request. */
 export async function decideApproval(ctx: Ctx, id: number, decision: "approve" | "reject", note?: string | null) {
   if (ctx.source === "mcp") throw forbidden("Approvals must be decided by a person in the admin panel");
   const row = await load(ctx, { id });
   requirePerm(ctx, APPROVAL_PERM[row.action as ApprovalAction]);
-  if (row.status !== "pending") throw invalid(`This request is already ${row.status}`);
+  if (row.status !== "pending") throw invalid(closedMessage(row.status));
   if (row.expires_at < nowIso()) {
     await run(ctx.db, "UPDATE approval_requests SET status = 'expired' WHERE id = ?", id);
     throw invalid("This approval request has expired; create a new preview");
@@ -81,7 +84,7 @@ export async function claimApproval(ctx: Ctx, by: { token?: string; id?: number 
   if (row.action !== expectedAction) throw invalid("This approval token is for a different action");
   requirePerm(ctx, APPROVAL_PERM[expectedAction]);
   if (row.status === "executed") return { alreadyExecuted: true as const, row, payload: parseJson<any>(row.payload, {}), result: parseJson<any>(row.result, null) };
-  if (row.status === "rejected" || row.status === "expired" || row.status === "failed") throw invalid(`This request was ${row.status}`);
+  if (row.status === "rejected" || row.status === "expired" || row.status === "failed") throw invalid(closedMessage(row.status));
   if (row.expires_at < nowIso() && row.status === "pending") throw invalid("This approval request has expired; create a new preview");
 
   const humanApproved = row.status === "approved";
@@ -108,9 +111,9 @@ export async function listApprovals(ctx: Ctx, input: { status?: string; page?: n
   const p = paging(input);
   const rows = await all<any>(
     ctx.db,
-    `SELECT id, action, resource_type, resource_id, summary, status, requested_by, requested_source, decided_by, decided_at, decision_note, executed_at, expires_at, created_at, payload
+    `SELECT id, action, resource_type, resource_id, summary, status, requested_by, requested_source, decided_by, decided_at, decision_note, executed_at, expires_at, created_at, payload, result
      FROM approval_requests ${input.status ? "WHERE status = ?" : ""} ORDER BY id DESC LIMIT ? OFFSET ?`,
     ...(input.status ? [input.status] : []), p.limit + 1, p.offset,
   );
-  return pageResult(rows.map((r) => ({ ...r, payload: parseJson(r.payload, {}) })), p);
+  return pageResult(rows.map(({ result, ...r }) => ({ ...r, payload: parseJson(r.payload, {}), error: r.status === "failed" ? (parseJson<any>(result, null)?.error ?? null) : null })), p);
 }

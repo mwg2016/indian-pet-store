@@ -609,6 +609,9 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       const [a, b] = [await buy(), await buy()];
       expect(a.total_paise).toBe(high.total_paise);
       expect(await gifts(a.id)).toEqual([{ variant_id: toy, quantity: 1, line_total_paise: 0 }]);
+      const { publicOrderView } = await import("../../src/worker/services/orders");
+      const [aNumber] = await q("SELECT order_number FROM orders WHERE id = ?", a.id);
+      expect((await publicOrderView(ctx.env, aNumber.order_number))!.items.map((i: any) => [i.is_gift, i.image_url])).toEqual([[0, null], [1, null]]);
       expect([await reserved(), await uses()]).toEqual([2, 2]);
       const c = await buy(); // the gift has run out: the order still goes through
       expect([c.status, await gifts(c.id)]).toEqual(["placed", []]);
@@ -635,22 +638,66 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect((await quote([{ variant_id: food, quantity: 4 }])).gift).toBeNull();
     });
 
-    it("counts visits by area as daily totals", async () => {
+    it("refunds through Razorpay with a receipt of its own, and closes a request that failed", async () => {
+      const made = await op("create_product", { name: "Refund Toy", category_id: null, pet_type: "dog", medicine_class: "ordinary", publish: true, variants: [{ title: "One", sku: "RFND-1", price_paise: 20000, mrp_paise: 20000, stock_on_hand: 5 }] });
+      const variant = Number((await q("SELECT id FROM product_variants WHERE product_id = ?", made.id))[0].id);
+      const r = await op("create_order", { customer: { name: "Refund Buyer", phone: "9876500555" }, items: [{ variant_id: variant, quantity: 1 }], fulfillment: "pickup", payment_method: "cash", mark_paid: true, source: "walkin", idempotency_key: "refund-rzp-1" });
+      const o = (await q("SELECT id, order_number, total_paise FROM orders WHERE order_number = ?", r.order?.order_number ?? r.order_number))[0];
+      const now = new Date().toISOString();
+      await q("UPDATE orders SET payment_method = 'razorpay' WHERE id = ?", o.id);
+      await q("INSERT INTO payments (order_id, provider, provider_order_id, provider_payment_id, amount_paise, currency, status, method, created_at, updated_at) VALUES (?, 'razorpay', 'order_t', 'pay_t', ?, 'INR', 'captured', 'card', ?, ?)", o.id, o.total_paise, now, now);
+      const receipts: string[] = [];
+      Object.assign(ctx.env, { RAZORPAY_KEY_ID: "rzp_test_x", RAZORPAY_KEY_SECRET: "x" });
+      vi.stubGlobal("fetch", async (_url: any, init: any) => {
+        receipts.push(JSON.parse(init.body).receipt);
+        return receipts.length === 1
+          ? Response.json({ error: { description: "Duplicate receipt found for this refund request." } }, { status: 400 })
+          : Response.json({ id: "rfnd_t", payment_id: "pay_t", amount: 5000, status: "processed" });
+      });
+      try {
+        const ask = () => op("preview_refund", { order_id: Number(o.id), amount_paise: 5000, reason: "Damaged pack" });
+        const first = await ask();
+        await expect(op("decide_approval", { approval_id: Number(first.approval_id), decision: "approve" })).rejects.toThrow(/Duplicate receipt/);
+        await expect(op("decide_approval", { approval_id: Number(first.approval_id), decision: "reject", reason: "no" })).rejects.toThrow(/Create a new request/);
+        const row = (await op("list_approvals", {})).items.find((x: any) => Number(x.id) === Number(first.approval_id));
+        expect(row).toMatchObject({ status: "failed", error: "Duplicate receipt found for this refund request." });
+        const second = await ask();
+        expect((await op("decide_approval", { approval_id: Number(second.approval_id), decision: "approve" })).result).toMatchObject({ amount_paise: 5000, status: "processed" });
+        expect(receipts).toEqual([first, second].map((x) => `rf_${o.order_number}_${x.approval_id}`));
+      } finally {
+        vi.unstubAllGlobals();
+        delete ctx.env.RAZORPAY_KEY_ID;
+        delete ctx.env.RAZORPAY_KEY_SECRET;
+      }
+    });
+
+    it("counts visits from outside the active delivery zones, one row per PIN code", async () => {
       const { recordVisit } = await import("../../src/worker/services/visitors");
       const ua = "Mozilla/5.0 (Windows NT 10.0)";
-      const delhi = { country: "IN", city: "New Delhi", region: "Delhi", postalCode: "110001" };
-      expect(await recordVisit(ctx.db, {}, delhi, ua)).toBe(true);
-      expect(await recordVisit(ctx.db, {}, delhi, ua)).toBe(true);
-      expect(await recordVisit(ctx.db, {}, { country: "US", city: "Boston", postalCode: "02101" }, ua)).toBe(true);
-      expect(await recordVisit(ctx.db, { pincode: "302001" }, delhi, ua)).toBe(true);
-      expect(await recordVisit(ctx.db, { pincode: "abc" }, delhi, ua)).toBe(false);
-      expect(await recordVisit(ctx.db, {}, delhi, "Googlebot/2.1")).toBe(false);
-      const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
-      const r = await op("get_visitor_areas", { from_day: day, to_day: day });
-      expect([r.total_visits, r.total_pin_checks]).toEqual([3, 1]);
-      expect(r.network[0]).toMatchObject({ pincode: "110001", city: "New Delhi", visits: 2, delivers: true });
-      expect(r.network[1]).toMatchObject({ pincode: "", city: "", state: "Outside India (US)", delivers: null });
-      expect(r.entered).toEqual([{ pincode: "302001", visits: 1, orders: 0, delivers: false }]);
+      const jaipur = { country: "IN", city: "Jaipur", region: "Rajasthan", postalCode: "302001" };
+      const visit = (input: object, cf: object, agent = ua) => recordVisit(ctx.db, input, cf, agent);
+      expect(await visit({}, { country: "IN", city: "New Delhi", postalCode: "110001" })).toBe(false); // inside a zone
+      expect(await visit({ pincode: "110001" }, jaipur)).toBe(false);
+      expect(await visit({}, jaipur)).toBe(true);
+      expect(await visit({}, jaipur)).toBe(true);
+      expect(await visit({ pincode: "302001" }, {})).toBe(true); // typed: same row, and the city stays
+      expect(await visit({ pincode: "560001" }, jaipur)).toBe(true);
+      expect(await visit({ pincode: "abc" }, jaipur)).toBe(false);
+      expect(await visit({}, jaipur, "Googlebot/2.1")).toBe(false);
+      expect(await visit({}, { country: "US", city: "Boston", postalCode: "021010" })).toBe(false);
+      expect(await visit({}, { country: "IN", city: "Pune" })).toBe(false); // no PIN code
+      expect((await q("SELECT COUNT(*) AS n FROM area_visits"))[0].n).toBe(2);
+      const r = await op("get_visitor_areas", {});
+      expect([r.total_visits, r.total_pin_checks, r.covers_all_india]).toEqual([2, 2, false]);
+      expect(r.areas[0]).toMatchObject({ pincode: "302001", city: "Jaipur", state: "Rajasthan", visits: 2, pin_checks: 1 });
+      // A zone that starts to cover the PIN code takes it off the list; switched off, it is listed again.
+      await q("INSERT INTO delivery_zone_pincodes (pincode, zone_id) VALUES ('302', 1)");
+      expect((await op("get_visitor_areas", {})).areas.map((a: any) => a.pincode)).toEqual(["560001"]);
+      await q("UPDATE delivery_zones SET is_active = 0 WHERE id = 1");
+      expect(await visit({}, { country: "IN", postalCode: "110001" })).toBe(true);
+      expect((await op("get_visitor_areas", {})).areas).toHaveLength(3);
+      await q("UPDATE delivery_zones SET is_active = 1 WHERE id = 1");
+      await q("DELETE FROM delivery_zone_pincodes WHERE pincode = '302'");
     });
 
     it("answers every read-only operation without an SQL error", async () => {
