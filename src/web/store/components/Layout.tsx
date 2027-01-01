@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from "react-router";
 import { useCart } from "../cart";
+import { isPrivate } from "../clarity";
 import { prettyPhone, useStoreData } from "../config";
 import { paymentMethodsText, topBarText, useRememberedZone } from "../delivery";
 import { POLICY_TITLES } from "../types";
@@ -31,7 +32,7 @@ export function Layout({ children }: { children: ReactNode }) {
           <Header />
         </>
       )}
-      <main id="main" className="flex w-full flex-1 flex-col">
+      <main id="main" data-clarity-mask={minimal || isPrivate(loc.pathname) || undefined} className="flex w-full flex-1 flex-col">
         {children}
       </main>
       {!minimal && <Footer />}

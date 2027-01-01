@@ -6,6 +6,7 @@ import "@fontsource/figtree/400.css";
 import "@fontsource/figtree/500.css";
 import "@fontsource/figtree/600.css";
 import "@fontsource/figtree/700.css";
+import { startClarity } from "./store/clarity";
 import "./styles.css";
 
 // Storefront and admin are separate bundles; customers never download admin code.
@@ -54,6 +55,9 @@ function AppError() {
     </div>
   );
 }
+
+// Before the router: on Back, recording has to stop before the router renders a private page.
+startClarity();
 
 const router = createBrowserRouter([
   { path: "/admin/*", element: <Suspense fallback={<Loading />}><AdminApp /></Suspense>, errorElement: <AppError /> },
