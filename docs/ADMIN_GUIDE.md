@@ -96,6 +96,8 @@ From most states you can also *Cancel*. Delivered orders can move to *Return req
 ## Discounts and delivery
 
 - **Discounts.** Create a coupon code (or an automatic discount) as a percent or fixed amount. You can set a maximum discount, a minimum order, dates, a total uses limit and a per-customer limit. Medicines are excluded automatically.
+- **Free gifts.** In **Discounts → Gifts**, click **New free gift**, search for the product, pick its size and set the minimum order. The gift is added at ₹0 to every order that qualifies, on the website and in staff orders, and shows as *Free gift* on the order and invoice. The minimum is checked after discounts, without the delivery fee. Each order gets one gift: the one with the highest minimum it reaches. Gifts use stock; when one runs out, orders go through without it. Medicines cannot be gifts.
+- **Visitor areas.** Shows which areas the website is opened from. Detected areas are estimates from the internet connection and are often another city on mobile data. PIN codes entered by customers are exact. Only daily totals are kept, for 180 days.
 - **Delivery zones.** Each zone has a list of PIN codes, a delivery fee, a free-delivery threshold, a minimum order, whether COD is allowed, and delivery time windows. Customers outside every zone can still choose store pickup, if pickup is enabled in Settings → Checkout.
 
 ## Approvals

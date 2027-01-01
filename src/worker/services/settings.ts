@@ -23,7 +23,7 @@ export const DEFAULT_SETTINGS = {
     featured_coupon: "",
   },
   policies: {
-    privacy: "We collect only the details needed to deliver your order (name, mobile number, address) and, if you choose, to send WhatsApp updates. You can change your notification preferences at any time from the link in any message or by replying STOP. We never sell your data.",
+    privacy: "We collect only the details needed to deliver your order (name, mobile number, address) and, if you choose, to send WhatsApp updates. You can change your notification preferences at any time from the link in any message or by replying STOP. We count website visits by approximate area (city or PIN code) as daily totals, without storing who visited. We never sell your data.",
     terms: "Prices are in INR and include GST unless stated. Orders are confirmed after stock and delivery availability are verified. Regulated veterinary products are sold only where permitted and may require a valid prescription.",
     shipping: "We deliver to listed PIN codes using our own staff. Delivery fees, free-delivery thresholds and estimated windows are shown at checkout before you place the order. Store pickup is available where enabled.",
     returns: "Unopened products can be returned within 7 days of delivery. Food, medicines and opened items cannot be returned for hygiene/safety reasons unless damaged or incorrect. Refunds go back to the original payment method within 5–7 working days.",

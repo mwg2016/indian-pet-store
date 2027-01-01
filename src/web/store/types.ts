@@ -161,6 +161,8 @@ export interface Quote {
   total_paise: number;
   discounts: { discount_id: number; code: string | null; name: string; amount_paise: number }[];
   coupon_error: string | null;
+  gift: { variant_id: number; product_name: string; variant_title: string; image_url: string | null } | null;
+  gift_next: { product_name: string; remaining_paise: number; min_order_paise: number } | null;
   delivery: {
     fulfillment: "delivery" | "pickup";
     serviceable: boolean | null;
@@ -241,6 +243,7 @@ export interface OrderView {
     line_discount_paise: number;
     line_total_paise: number;
     medicine_class: MedicineClass;
+    is_gift: number;
   }[];
   history: { to_status: string; created_at: string }[];
 }

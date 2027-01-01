@@ -577,6 +577,82 @@ export function serviceSuite(label: string, setup: () => Promise<{ ctx: Ctx; dis
       expect(await queueDueReminders(ctx.env)).toBeTruthy();
     });
 
+    it("adds a free gift above the minimum, keeps its stock right, and skips it when it cannot be given", async () => {
+      const gp = await op("create_product", { name: "Gift Toy", variants: [{ sku: "GIFT-TOY", title: "One", mrp_paise: 9900, price_paise: 9900, stock_on_hand: 2 }] });
+      const pp = await op("create_product", { name: "Gift Test Food", publish: true, variants: [{ sku: "GIFT-FOOD", title: "1 kg", mrp_paise: 50000, price_paise: 50000, stock_on_hand: 50 }] });
+      const med = await op("create_product", { name: "Gift Med", medicine_class: "otc", variants: [{ sku: "GIFT-MED", title: "One", mrp_paise: 9900, price_paise: 9900, stock_on_hand: 2 }] });
+      const vid = async (sku: string) => (await q("SELECT id FROM product_variants WHERE sku = ?", sku))[0].id as number;
+      const [toy, food, pill] = [await vid("GIFT-TOY"), await vid("GIFT-FOOD"), await vid("GIFT-MED")];
+      expect(gp && pp && med).toBeTruthy();
+      const rule = { name: "Toy over 900", type: "fixed", value: 1, is_automatic: true, min_order_paise: 90000 };
+      await expect(op("create_discount", { ...rule, gift_variant_id: pill })).rejects.toThrow(/Medicine/);
+      await expect(op("create_discount", { ...rule, is_automatic: false, code: "GIFTX", gift_variant_id: toy })).rejects.toThrow(/automatic/);
+      const d = await op("create_discount", { ...rule, gift_variant_id: toy });
+      expect((await op("list_discounts", {})).find((x: any) => x.id === d.id).gift).toMatchObject({ product_name: "Gift Toy", available: 2, allowed: true });
+
+      const { buildQuote } = await import("../../src/worker/services/pricing");
+      const quote = (items: any[]) => buildQuote(ctx.db, { items, fulfillment: "pickup" } as any, { channel: "web", razorpayConfigured: false });
+      const low = await quote([{ variant_id: food, quantity: 1 }]);
+      expect([low.gift, low.gift_next?.remaining_paise]).toEqual([null, 90000 - (low.subtotal_paise - low.discount_paise)]);
+      const high = await quote([{ variant_id: food, quantity: 4 }]);
+      expect(high.gift).toMatchObject({ variant_id: toy, product_name: "Gift Toy" });
+      expect(high.total_paise).toBe(high.subtotal_paise - high.discount_paise);
+
+      let n = 0;
+      const buy = async () => (await checkout({ ...ctx, actor: { type: "customer", id: null, label: "storefront" } as any, source: "storefront" as any, perms: new Set() }, {
+        items: [{ variant_id: food, quantity: 4 }], customer: { name: "Gift Buyer", phone: "9876500077" }, fulfillment: "pickup", payment_method: "cod",
+        consents: { order_updates: false, reminders: false, marketing: false }, idempotency_key: `gift-order-${++n}`,
+      } as any) as any).order;
+      const reserved = async () => (await q("SELECT stock_reserved FROM product_variants WHERE id = ?", toy))[0].stock_reserved;
+      const gifts = (id: number) => q("SELECT variant_id, quantity, line_total_paise FROM order_items WHERE order_id = ? AND is_gift = 1", id);
+      const uses = async () => (await q("SELECT used_count FROM discount_codes WHERE id = ?", d.id))[0].used_count;
+      const [a, b] = [await buy(), await buy()];
+      expect(a.total_paise).toBe(high.total_paise);
+      expect(await gifts(a.id)).toEqual([{ variant_id: toy, quantity: 1, line_total_paise: 0 }]);
+      expect([await reserved(), await uses()]).toEqual([2, 2]);
+      const c = await buy(); // the gift has run out: the order still goes through
+      expect([c.status, await gifts(c.id)]).toEqual(["placed", []]);
+      await op("update_order_status", { order_id: b.id, to_status: "cancelled" });
+      expect([await reserved(), await uses()]).toEqual([1, 1]);
+
+      // The gift goes to someone else between the quote and the order: ordered again without it.
+      const { createStaffOrder } = await import("../../src/worker/services/orders");
+      const staff = (key: string) => createStaffOrder(ctx, { items: [{ variant_id: food, quantity: 4 }], customer: { name: "Gift Buyer", phone: "9876500077" }, fulfillment: "pickup", payment_method: "cash", source: "walkin", idempotency_key: key } as any) as any;
+      const realBatch = ctx.db.batch.bind(ctx.db);
+      let raced = false;
+      ctx.db.batch = (async (stmts: any) => {
+        if (!raced && stmts.length > 8) { raced = true; throw new Error("CHECK constraint failed: variants_reserved_le_on_hand"); }
+        return realBatch(stmts);
+      }) as any;
+      try {
+        const r = await staff("gift-race-1");
+        expect(raced).toBe(true);
+        expect(r.order.items.map((i: any) => i.is_gift)).toEqual([0]);
+      } finally {
+        delete (ctx.db as any).batch;
+      }
+      await op("disable_discount", { discount_id: d.id });
+      expect((await quote([{ variant_id: food, quantity: 4 }])).gift).toBeNull();
+    });
+
+    it("counts visits by area as daily totals", async () => {
+      const { recordVisit } = await import("../../src/worker/services/visitors");
+      const ua = "Mozilla/5.0 (Windows NT 10.0)";
+      const delhi = { country: "IN", city: "New Delhi", region: "Delhi", postalCode: "110001" };
+      expect(await recordVisit(ctx.db, {}, delhi, ua)).toBe(true);
+      expect(await recordVisit(ctx.db, {}, delhi, ua)).toBe(true);
+      expect(await recordVisit(ctx.db, {}, { country: "US", city: "Boston", postalCode: "02101" }, ua)).toBe(true);
+      expect(await recordVisit(ctx.db, { pincode: "302001" }, delhi, ua)).toBe(true);
+      expect(await recordVisit(ctx.db, { pincode: "abc" }, delhi, ua)).toBe(false);
+      expect(await recordVisit(ctx.db, {}, delhi, "Googlebot/2.1")).toBe(false);
+      const day = new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10);
+      const r = await op("get_visitor_areas", { from_day: day, to_day: day });
+      expect([r.total_visits, r.total_pin_checks]).toEqual([3, 1]);
+      expect(r.network[0]).toMatchObject({ pincode: "110001", city: "New Delhi", visits: 2, delivers: true });
+      expect(r.network[1]).toMatchObject({ pincode: "", city: "", state: "Outside India (US)", delivers: null });
+      expect(r.entered).toEqual([{ pincode: "302001", visits: 1, orders: 0, delivers: false }]);
+    });
+
     it("answers every read-only operation without an SQL error", async () => {
       const { OPS } = await import("../../src/worker/ops/index");
       const failures: string[] = [];

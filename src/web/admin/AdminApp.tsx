@@ -21,6 +21,7 @@ const Inventory = page(() => import("./pages/catalog/Inventory"));
 const Discounts = page(() => import("./pages/Discounts"));
 const Delivery = page(() => import("./pages/Delivery"));
 const Reports = page(() => import("./pages/Reports"));
+const VisitorAreas = page(() => import("./pages/VisitorAreas"));
 const Approvals = page(() => import("./pages/Approvals"));
 const AuditLog = page(() => import("./pages/AuditLog"));
 const CustomersList = page(() => import("./pages/customers/CustomersList"));
@@ -52,6 +53,7 @@ const NAV: NavGroup[] = [
       { to: "/admin/reminders", label: "Reminders", perm: "reminders:read", icon: "reminders", badge: "due_reminders" },
       { to: "/admin/discounts", label: "Discounts", perm: "discounts:read", icon: "discounts" },
       { to: "/admin/reports", label: "Reports", perm: "reports:read", icon: "reports" },
+      { to: "/admin/visitor-areas", label: "Visitor areas", perm: "reports:read", icon: "areas" },
     ],
   },
   {
@@ -141,6 +143,7 @@ function Gate() {
           <Route path="discounts" element={<Discounts />} />
           <Route path="delivery" element={<Delivery />} />
           <Route path="reports" element={<Reports />} />
+          <Route path="visitor-areas" element={<VisitorAreas />} />
           <Route path="approvals" element={<Approvals />} />
           <Route path="audit" element={<AuditLog />} />
           <Route path="customers" element={<CustomersList />} />

@@ -236,7 +236,7 @@ export default function OrderDetail() {
           <Card icon={I.card} title={paymentTitle(o)} meta={PAYMENT_METHOD_LABEL[o.payment_method] ?? o.payment_method}>
             <div className="flex flex-col gap-2.5 py-3.5">
               <Line label="Subtotal" detail={`${itemCount} item${itemCount === 1 ? "" : "s"}`} value={rupees(o.subtotal_paise)} />
-              {o.discount_paise > 0 && <Line label="Discount" detail={(o.discounts ?? []).length ? (o.discounts as any[]).map((d) => d.code ?? "Automatic").join(", ") : undefined} value={`−${rupees(o.discount_paise)}`} />}
+              {o.discount_paise > 0 && <Line label="Discount" detail={(o.discounts ?? []).some((d: any) => d.amount_paise > 0) ? (o.discounts as any[]).filter((d) => d.amount_paise > 0).map((d) => d.code ?? "Automatic").join(", ") : undefined} value={`−${rupees(o.discount_paise)}`} />}
               <Line label={pickup ? "Pickup" : "Delivery"} detail={pickup ? "Collected from the shop" : o.estimated_window || undefined} value={o.delivery_fee_paise ? rupees(o.delivery_fee_paise) : "Free"} />
               <Line label="Total" value={rupees(o.total_paise)} strong />
               <Line label="GST included" value={rupees(o.tax_paise)} muted />
@@ -500,6 +500,7 @@ function ItemRow({ item: i }: { item: any }) {
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px]">
           {i.variant_title && <span className="rounded-[6px] bg-mist px-2 py-0.5">{i.variant_title}</span>}
           <span className="text-muted">{i.sku}</span>
+          {!!i.is_gift && <span className="badge bg-green-soft text-green">Free gift</span>}
           {rx && <StatusBadge status={i.medicine_class} />}
           {!!i.reminder_eligible && <span className="badge bg-lilac text-ink">Refill reminder, {i.reminder_duration_days} days</span>}
         </span>

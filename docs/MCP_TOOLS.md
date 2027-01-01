@@ -2,7 +2,7 @@
 
 > Generated from `src/worker/ops/index.ts` by `npm run docs:mcp`. Do not edit by hand.
 
-The MCP server at `/mcp` exposes **76 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
+The MCP server at `/mcp` exposes **77 tools**. A client only sees the tools allowed by the signed-in staff member's role **and** the scopes granted on the consent screen. Every write tool also accepts an optional `idempotency_key` (string, ≤ 80 chars); repeating a call with the same key returns the first result instead of acting twice.
 
 Tools marked **approval** never act on their own: they return a preview and an approval request that a person must approve in the admin panel (Approvals). This applies to refunds, campaign sends, customer merges, bulk archive and sensitive settings.
 
@@ -30,10 +30,10 @@ Which roles can use which tools (role ∩ all scopes granted):
 
 | Role | Tools available |
 |---|---|
-| owner | 74 of 76 |
-| admin | 74 of 76 |
-| operations | 58 of 76 |
-| marketing | 36 of 76 |
+| owner | 75 of 77 |
+| admin | 75 of 77 |
+| operations | 59 of 77 |
+| marketing | 37 of 77 |
 
 ## Catalog
 
@@ -628,7 +628,7 @@ Coupon codes and automatic discounts with usage.
 
 ### `create_discount` — Create discount
 
-Percent (basis points) or fixed (paise) discount; coupon or automatic; dates, min order, product/category/group eligibility, usage caps, stacking. Regulated items excluded by default.
+Percent (basis points) or fixed (paise) discount; coupon or automatic; dates, min order, product/category/group eligibility, usage caps, stacking. With gift_variant_id: a free gift on orders above min_order_paise. Regulated items excluded by default.
 
 *write* · needs `discounts:write` (scope: `discounts.write`)
 
@@ -649,6 +649,7 @@ Percent (basis points) or fixed (paise) discount; coupon or automatic; dates, mi
 | `per_customer_limit` | integer \| null |  |  |
 | `eligibility` | object |  |  |
 | `exclude_regulated` | boolean |  | Never discount regulated medicine lines (recommended) |
+| `gift_variant_id` | integer \| null |  | Makes this a free gift: one unit of this variant is added to the order at Rs 0 when the conditions match. Needs is_automatic; type and value are ignored (send fixed, 1) |
 
 ### `update_discount` — Update discount
 
@@ -935,6 +936,17 @@ Gross/net sales (refunds separate), orders, AOV, new vs returning, top products/
 |---|---|---|---|
 | `from` | string |  | ISO date-time, inclusive |
 | `to` | string |  | ISO date-time, exclusive |
+
+### `get_visitor_areas` — Visitor areas
+
+Storefront visits per area between two IST dates. `network`: PIN code/city guessed from the internet connection (approximate, often wrong on mobile data). `entered`: PIN codes visitors typed. With orders placed for each PIN code and whether a delivery zone covers it.
+
+*read-only* · needs `reports:read` (scope: `reports.read`)
+
+| Argument | Type | Required | Notes |
+|---|---|---|---|
+| `from_day` | string | yes |  |
+| `to_day` | string | yes |  |
 
 ### `get_inventory_report` — Inventory report
 

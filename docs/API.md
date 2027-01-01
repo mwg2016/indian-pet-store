@@ -35,7 +35,8 @@ The Worker serves three API surfaces plus webhooks and SEO routes.
 | `GET /facets` | Filter options (pets, brands, price range) for the current query. |
 | `GET /products/:slug` | Product detail: variants (price, MRP, availability state, max quantity), images, medicine class notices, related products. Regulated products return 404 while regulated sales are off. |
 | `GET /pincode/:pin` | Delivery availability for a PIN: zone, fee, free-delivery threshold, minimum order, COD allowed, windows. |
-| `POST /cart/quote` | Body `{items:[{variant_id, quantity}], pincode?, fulfillment?: "delivery"\|"pickup", coupon_code?}`. Returns server-priced lines, discount, tax (GST-inclusive), delivery fee, total, `cod_available`, per-line errors, and `valid`. |
+| `POST /cart/quote` | Body `{items:[{variant_id, quantity}], pincode?, fulfillment?: "delivery"\|"pickup", coupon_code?}`. Returns server-priced lines, discount, tax (GST-inclusive), delivery fee, total, `cod_available`, per-line errors, and `valid`. `gift` is the free gift the order gets (not in `lines` or any total) and `gift_next` the nearest one it could reach. |
+| `POST /visit` | Counts a visit by area, as a daily total. Body `{}` (area estimated from the connection) or `{pincode}` (entered by the customer). Always answers 204. |
 | `POST /checkout` | Places an order (see below). Status 201, or 200 for an idempotent replay. |
 | `POST /orders/:number/pay` | Creates or reuses a Razorpay order for a `pending_payment` order. Needs `?t=` or a session. |
 | `POST /payments/razorpay/verify` | Body `{razorpay_order_id, razorpay_payment_id, razorpay_signature}` from Checkout. Verifies the signature, re-fetches the payment and confirms the order. |

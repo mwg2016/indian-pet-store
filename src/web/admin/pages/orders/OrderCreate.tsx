@@ -297,6 +297,7 @@ export default function OrderCreate() {
                   <>
                     <SumRow label="Subtotal" value={rupees(quote.subtotal_paise)} />
                     {quote.discount_paise > 0 && <SumRow label={`Discount${quote.discounts?.length ? ` (${quote.discounts.map((d: any) => d.code ?? d.name).join(", ")})` : ""}`} value={`−${rupees(quote.discount_paise)}`} />}
+                    {quote.gift && <SumRow label={`Free gift: ${quote.gift.product_name}`} value="₹0" />}
                     <SumRow label={fulfillment === "pickup" ? "Pickup" : "Delivery"} value={quote.delivery_fee_paise ? rupees(quote.delivery_fee_paise) : "Free"} />
                     <div className="flex flex-col gap-1 border-t border-line pt-2.5">
                       <SumRow label="Total" value={rupees(quote.total_paise)} strong />

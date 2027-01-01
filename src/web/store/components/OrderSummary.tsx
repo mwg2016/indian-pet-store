@@ -40,6 +40,21 @@ export function QuoteTotals({ quote, stale = false, children }: { quote: Quote; 
       <span className="text-[14px] leading-relaxed text-muted">
         Includes GST{quote.tax_paise > 0 ? <> of {rupees(quote.tax_paise, { decimals: true })}</> : null}. The breakup is on your invoice.
       </span>
+      {quote.gift && (
+        <p className="m-0 flex items-center gap-3 rounded-[4px] border border-line bg-white px-3.5 py-2.5 text-[14px] leading-snug">
+          {quote.gift.image_url && <img src={quote.gift.image_url} alt="" width={40} height={48} loading="lazy" className="h-12 w-10 flex-none object-contain" />}
+          <span className="min-w-0 flex-1">
+            <strong className="font-semibold text-green">Free gift:</strong> {quote.gift.product_name}
+            <span className="block text-muted">{quote.gift.variant_title}</span>
+          </span>
+          <strong className="flex-none font-semibold">₹0</strong>
+        </p>
+      )}
+      {quote.gift_next && (
+        <p className="m-0 rounded-[4px] border border-line bg-white px-3.5 py-2.5 text-[14px] leading-snug">
+          Add <strong className="font-semibold">{rupees(quote.gift_next.remaining_paise)}</strong> more to get {quote.gift ? "this gift instead" : "a free gift"}: {quote.gift_next.product_name}.
+        </p>
+      )}
       {toFree != null && toFree > 0 && (
         <p className="m-0 rounded-[4px] border border-line bg-white px-3.5 py-2.5 text-[14px] leading-snug">
           Add <strong className="font-semibold">{rupees(toFree)}</strong> more for free delivery.

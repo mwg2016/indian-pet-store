@@ -251,7 +251,7 @@ export default function OrderPage() {
                       </span>
                       <MedicineBadge cls={it.medicine_class} />
                     </div>
-                    <strong className="shrink-0 text-[15px] font-semibold">{rupees(it.line_total_paise)}</strong>
+                    <strong className={`shrink-0 text-[15px] font-semibold ${it.is_gift ? "text-green" : ""}`}>{it.is_gift ? "Free gift" : rupees(it.line_total_paise)}</strong>
                   </li>
                 );
               })}

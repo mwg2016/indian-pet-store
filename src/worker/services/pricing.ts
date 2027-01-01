@@ -3,7 +3,7 @@ import { all } from "../lib/context";
 import { istDate, nowIso } from "../lib/time";
 import { isRegulated } from "./catalog";
 import { lookupPincode } from "./delivery";
-import { type AppliedDiscount, evaluateDiscounts } from "./discounts";
+import { type AppliedDiscount, evaluateDiscounts, type Gift } from "./discounts";
 import { getSettings } from "./settings";
 import type { Db } from "../lib/db";
 import { holdsVariant, variantJoin } from "../lib/variants";
@@ -50,6 +50,9 @@ export interface Quote {
   total_paise: number;
   discounts: { discount_id: number; code: string | null; name: string; amount_paise: number }[];
   applied: AppliedDiscount[];
+  /** Free gift added to this order at no charge; not one of `lines` and not in any total. */
+  gift: Gift | null;
+  gift_next: { product_name: string; remaining_paise: number; min_order_paise: number } | null;
   coupon_error: string | null;
   delivery: {
     fulfillment: "delivery" | "pickup";
@@ -144,7 +147,7 @@ export async function buildQuote(
   const subtotal = lines.reduce((s, l) => s + (l.error ? 0 : l.line_subtotal_paise), 0);
   const disc = await evaluateDiscounts(
     db,
-    lines.filter((l) => !l.error).map((l) => ({ variant_id: l.variant_id, product_id: l.product_id, category_id: l.category_id, medicine_class: l.medicine_class, line_subtotal_paise: l.line_subtotal_paise })),
+    lines.filter((l) => !l.error).map((l) => ({ variant_id: l.variant_id, product_id: l.product_id, category_id: l.category_id, medicine_class: l.medicine_class, line_subtotal_paise: l.line_subtotal_paise, quantity: l.quantity })),
     input.coupon_code,
     opts.customerId ?? null,
   );
@@ -208,6 +211,8 @@ export async function buildQuote(
     total_paise: total,
     discounts: disc.applied.map((a) => ({ discount_id: a.discount_id, code: a.code, name: a.name, amount_paise: a.amount_paise })),
     applied: disc.applied,
+    gift: disc.gift,
+    gift_next: disc.gift_next,
     coupon_error: disc.couponError,
     delivery,
     payment_options: { cod: codAllowed, razorpay: settings.checkout.razorpay_enabled && opts.razorpayConfigured },

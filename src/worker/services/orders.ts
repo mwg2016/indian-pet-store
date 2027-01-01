@@ -3,7 +3,7 @@ import type { Env } from "../env";
 import { all, assert, auditStmt, batch, type Ctx, canSeePII, first, greatest, LIKE_ESC, likeText, paging, pageResult, parseJson, pick, requirePerm, run, stmt } from "../lib/context";
 import { randomCode } from "../lib/crypto";
 import { jpath, variantStockStmt } from "../lib/variants";
-import { AppError, blocked, conflict, invalid, notFound } from "../lib/errors";
+import { AppError, blocked, conflict, invalid, mapDbError, notFound } from "../lib/errors";
 import { maskPhone, normalizePhone } from "../lib/phone";
 import { addMinutes, nowIso } from "../lib/time";
 import { addressLineProblem } from "../../shared/address";
@@ -167,7 +167,18 @@ interface CreateArgs {
   markPaid?: { method: string };
 }
 
+/** Creates the order. If its free gift was given away in the meantime (stock or usage limit), creates it without the gift. */
 async function persistOrder(ctx: Ctx, a: CreateArgs) {
+  try {
+    return await insertOrder(ctx, a);
+  } catch (e) {
+    const code = (mapDbError(e) as AppError).code;
+    if (!a.quote.gift || (code !== "OUT_OF_STOCK" && code !== "CONFLICT")) throw e;
+    return insertOrder(ctx, { ...a, quote: { ...a.quote, gift: null } });
+  }
+}
+
+async function insertOrder(ctx: Ctx, a: CreateArgs) {
   const s = await getSettings(ctx.db);
   const q = a.quote;
   const now = nowIso();
@@ -209,7 +220,22 @@ async function persistOrder(ctx: Ctx, a: CreateArgs) {
       stmt(ctx.db, `INSERT INTO inventory_movements (variant_id, delta_reserved, reason, order_id, actor, created_at) VALUES (?, ?, 'reserve', ${oid}, ?, ?)`, l.variant_id, l.quantity, orderNumber, ctx.actor.label, now),
     );
   }
-  for (const d of q.applied) {
+  if (q.gift) {
+    const g = q.gift;
+    stmts.push(
+      stmt(
+        ctx.db,
+        `INSERT INTO order_items (order_id, product_id, variant_id, sku, product_name, variant_title, category_id, medicine_class, hsn_code, tax_rate_bp, quantity,
+           unit_mrp_paise, unit_price_paise, line_subtotal_paise, line_total_paise, is_gift)
+         VALUES (${oid},?,?,?,?,?,?,?,?,?,1,?,0,0,0,1)`,
+        orderNumber, g.product_id, g.variant_id, g.sku, g.product_name, g.variant_title, g.category_id, g.medicine_class, g.hsn_code, g.tax_rate_bp, g.unit_mrp_paise,
+      ),
+      variantStockStmt(ctx.db, g.variant_id, 0, 1, now),
+      stmt(ctx.db, `INSERT INTO inventory_movements (variant_id, delta_reserved, reason, order_id, actor, created_at) VALUES (?, 1, 'reserve', ${oid}, ?, ?)`, g.variant_id, orderNumber, ctx.actor.label, now),
+    );
+  }
+  // A gift counts as one use of its offer, worth Rs 0 off.
+  for (const d of [...q.applied, ...(q.gift ? [{ discount_id: q.gift.discount_id, code: null, amount_paise: 0 }] : [])]) {
     stmts.push(
       // used_count CHECK enforces the global usage cap atomically.
       stmt(ctx.db, "UPDATE discount_codes SET used_count = used_count + 1 WHERE id = ?", d.discount_id),
@@ -489,7 +515,7 @@ export async function transitionOrder(ctx: Ctx, input: z.infer<typeof Transition
   }
 
   const now = nowIso();
-  const items = await all<any>(ctx.db, "SELECT id, variant_id, product_id, quantity FROM order_items WHERE order_id = ?", o.id);
+  const items = await all<any>(ctx.db, "SELECT id, variant_id, product_id, quantity, is_gift FROM order_items WHERE order_id = ?", o.id);
   const stmts: DbStatement[] = [
     // Optimistic lock: a concurrent transition already inserted seq = version + 1 → UNIQUE fails → whole batch aborts.
     stmt(ctx.db, "INSERT INTO order_events (order_id, seq, from_status, to_status, actor_type, actor_label, note, created_at) VALUES (?,?,?,?,?,?,?,?)",
@@ -505,7 +531,8 @@ export async function transitionOrder(ctx: Ctx, input: z.infer<typeof Transition
         variantStockStmt(ctx.db, it.variant_id, deltaOnHand * it.quantity, deltaReserved * it.quantity, now),
         stmt(ctx.db, "INSERT INTO inventory_movements (variant_id, delta_on_hand, delta_reserved, reason, order_id, actor, created_at) VALUES (?,?,?,?,?,?,?)", it.variant_id, deltaOnHand * it.quantity, deltaReserved * it.quantity, reason, o.id, ctx.actor.label, now),
       );
-      if (sold) stmts.push(stmt(ctx.db, `UPDATE products SET sold_qty = ${greatest(ctx.db)}(sold_qty + ?, 0) WHERE id = ?`, sold * it.quantity, it.product_id));
+      // Free gifts do not make a product "popular".
+      if (sold && !it.is_gift) stmts.push(stmt(ctx.db, `UPDATE products SET sold_qty = ${greatest(ctx.db)}(sold_qty + ?, 0) WHERE id = ?`, sold * it.quantity, it.product_id));
     }
   };
   if (to === "confirmed" && stockState === "reserved") { move(-1, -1, "commit", 1); stockState = "committed"; }
@@ -625,7 +652,7 @@ export async function publicOrderView(env: Env, orderNumber: string) {
   const o = await first<any>(env.DB, "SELECT * FROM orders WHERE order_number = ?", orderNumber);
   if (!o) return null;
   const [items, history, rx] = await Promise.all([
-    all(env.DB, "SELECT product_name, variant_title, quantity, unit_price_paise, line_discount_paise, line_total_paise, medicine_class FROM order_items WHERE order_id = ?", o.id),
+    all(env.DB, "SELECT product_name, variant_title, quantity, unit_price_paise, line_discount_paise, line_total_paise, medicine_class, is_gift FROM order_items WHERE order_id = ?", o.id),
     all(env.DB, "SELECT to_status, created_at FROM order_events WHERE order_id = ? AND kind = 'status' ORDER BY seq", o.id),
     first<{ n: number }>(env.DB, "SELECT COUNT(*) AS n FROM prescriptions WHERE order_id = ?", o.id),
   ]);

@@ -41,6 +41,12 @@ const PATHS = {
       <circle cx="12.25" cy="12.25" r=".9" />
     </>
   ),
+  areas: (
+    <>
+      <path d="M10 17s5.5-4.9 5.5-9a5.5 5.5 0 0 0-11 0c0 4.1 5.5 9 5.5 9z" />
+      <circle cx="10" cy="8" r="1.9" />
+    </>
+  ),
   reports: (
     <>
       <rect x="4.5" y="10" width="2.75" height="6.5" rx="1" />

@@ -13,6 +13,7 @@ import { CheckoutInput, checkout, initOnlinePayment, orderLink, publicOrderView 
 import { verifyCheckoutPayment, VerifyInput } from "../services/payments";
 import { buildQuote, publicQuote, QuoteInput } from "../services/pricing";
 import { RX_MAX_BYTES, storePrescription } from "../services/prescriptions";
+import { recordVisit } from "../services/visitors";
 import { publicConfig } from "../services/settings";
 import { clientIp, errorResponse, type HonoEnv, isSecure, readJson, verifyTurnstile } from "./util";
 
@@ -57,6 +58,16 @@ store.get("/pincode/:pin", async (c) => {
   const z = await lookupPincode(c.env.DB, c.req.param("pin"));
   cache(c, 300);
   return c.json(z);
+});
+
+/** Counts a visit by area (daily totals only). Never fails for the visitor: it is not part of shopping. */
+store.post("/visit", async (c) => {
+  try {
+    await recordVisit(c.env.DB, await readJson<{ pincode?: unknown }>(c, 1024), (c.req.raw as { cf?: Record<string, unknown> }).cf, c.req.header("user-agent"));
+  } catch (e) {
+    console.error("visit", (e as Error).message);
+  }
+  return c.body(null, 204);
 });
 
 store.post("/cart/quote", async (c) => {

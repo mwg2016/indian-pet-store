@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router";
 import { Spinner } from "./components/bits";
 import { Layout } from "./components/Layout";
+import { VisitCounter } from "./components/VisitCounter";
 import { CartProvider } from "./cart";
 import { StoreDataProvider } from "./config";
 import CartPage from "./pages/CartPage";
@@ -20,6 +21,7 @@ export default function StoreApp() {
   return (
     <StoreDataProvider>
       <CartProvider>
+        <VisitCounter />
         <Layout>
           <Suspense fallback={<Spinner />}>
             <Routes>

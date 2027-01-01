@@ -89,7 +89,7 @@ export function invoiceHtml(o: any, store: InvoiceStore, nonce: string): string 
   const rows = (o.items as any[])
     .map(
       (i) =>
-        `<tr><td>${esc(i.product_name)}<small>${esc(i.variant_title)} · ${esc(i.sku)}${i.hsn_code ? ` · HSN ${esc(i.hsn_code)}` : ""}</small></td>` +
+        `<tr><td>${esc(i.product_name)}${i.is_gift ? " (Free gift)" : ""}<small>${esc(i.variant_title)} · ${esc(i.sku)}${i.hsn_code ? ` · HSN ${esc(i.hsn_code)}` : ""}</small></td>` +
         `<td class="num">${Number(i.quantity)}</td><td class="num">${rs(i.unit_price_paise)}</td><td class="num">${rs(i.line_discount_paise)}</td>` +
         `<td class="num">${(Number(i.tax_rate_bp) / 100).toFixed(1)}%<small>${rs(i.line_tax_paise)}</small></td><td class="num">${rs(i.line_total_paise)}</td></tr>`,
     )

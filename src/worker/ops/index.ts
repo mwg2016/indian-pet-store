@@ -18,6 +18,7 @@ import * as orders from "../services/orders";
 import * as payments from "../services/payments";
 import * as reminders from "../services/reminders";
 import * as reports from "../services/reports";
+import * as visitors from "../services/visitors";
 import * as settings from "../services/settings";
 
 /**
@@ -365,7 +366,7 @@ export const OPS = {
   }),
   create_discount: op({
     title: "Create discount", domain: "discounts", write: true,
-    description: "Percent (basis points) or fixed (paise) discount; coupon or automatic; dates, min order, product/category/group eligibility, usage caps, stacking. Regulated items excluded by default.",
+    description: "Percent (basis points) or fixed (paise) discount; coupon or automatic; dates, min order, product/category/group eligibility, usage caps, stacking. With gift_variant_id: a free gift on orders above min_order_paise. Regulated items excluded by default.",
     input: discounts.DiscountInput,
     run: (ctx, i) => discounts.createDiscount(ctx, i),
   }),
@@ -558,6 +559,12 @@ export const OPS = {
     description: "Gross/net sales (refunds separate), orders, AOV, new vs returning, top products/categories, open pipeline, COD outstanding, payment failures for a date range (default last 30 days).",
     input: z.object(dateRange),
     run: (ctx, i) => reports.salesSummary(ctx, i),
+  }),
+  get_visitor_areas: op({
+    title: "Visitor areas", domain: "reports", write: false,
+    description: "Storefront visits per area between two IST dates. `network`: PIN code/city guessed from the internet connection (approximate, often wrong on mobile data). `entered`: PIN codes visitors typed. With orders placed for each PIN code and whether a delivery zone covers it.",
+    input: z.object({ from_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), to_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }),
+    run: (ctx, i) => visitors.visitorAreas(ctx, i),
   }),
   get_inventory_report: op({
     title: "Inventory report", domain: "reports", write: false,

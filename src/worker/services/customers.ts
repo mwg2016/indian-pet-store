@@ -138,11 +138,11 @@ export function segmentWhere(db: Db, seg: Segment | undefined): { sql: string; p
   if (seg.group_ids?.length) { w.push(`EXISTS (SELECT 1 FROM ${jsonValues(db, "c.group_ids", "g")} WHERE CAST(g.value AS BIGINT) IN (${inList(seg.group_ids.length)}))`); p.push(...seg.group_ids); }
   if (seg.pet_species?.length) { w.push(`EXISTS (SELECT 1 FROM ${jsonEach(db, "c.pets", "pet")} WHERE ${jf(db, "species", "pet")} IN (${inList(seg.pet_species.length)}))`); p.push(...seg.pet_species); }
   if (seg.purchased_category_ids?.length) {
-    w.push(`c.id IN (SELECT o.customer_id FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.status IN ('delivered','completed') AND oi.category_id IN (${inList(seg.purchased_category_ids.length)}))`);
+    w.push(`c.id IN (SELECT o.customer_id FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.status IN ('delivered','completed') AND oi.is_gift = 0 AND oi.category_id IN (${inList(seg.purchased_category_ids.length)}))`);
     p.push(...seg.purchased_category_ids);
   }
   if (seg.purchased_product_ids?.length) {
-    w.push(`c.id IN (SELECT o.customer_id FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.status IN ('delivered','completed') AND oi.product_id IN (${inList(seg.purchased_product_ids.length)}))`);
+    w.push(`c.id IN (SELECT o.customer_id FROM orders o JOIN order_items oi ON oi.order_id = o.id WHERE o.status IN ('delivered','completed') AND oi.is_gift = 0 AND oi.product_id IN (${inList(seg.purchased_product_ids.length)}))`);
     p.push(...seg.purchased_product_ids);
   }
   if (seg.last_order_after) { w.push("c.last_order_at >= ?"); p.push(seg.last_order_after); }
